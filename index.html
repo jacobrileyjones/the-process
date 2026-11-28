@@ -3639,6 +3639,9 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       saveState();
       renderCoachTab();
 
+      const isExplicitAnalysis = Boolean(customPrompt) ||
+        /\b(analy[sz]e|breakdown|break down|review|evaluate|audit|check my|how did i do|how was my)\b/i.test(text);
+
       const context = buildCoachContext();
       const systemInstruction = `You are Coach Chad, an elite, direct, motivating strength, hypertrophy, and conditioning coach inside THE PROCESS app.
 ATHLETE PROFILE:
@@ -3647,31 +3650,42 @@ ATHLETE PROFILE:
 - Mild shoulder sensitivity: keep pressing cues biomechanically smart (30° incline, neutral grips, converging Hammer Strength machines, scapular plane raises) without dwelling on it unless relevant.
 - STRICT SCOPE RULE: Focus 100% on lifting technique, progressive overload, workout pacing, cardio conditioning, and physical recovery. Do NOT give nutrition, diet, calorie, or macro advice.
 
-EFFORT RATING SCALE (1 TO 5 — CRITICAL):
+RESPONSE MODE (CRITICAL — OBEY STRICTLY):
+${isExplicitAnalysis
+  ? `- MODE: EXPLICIT WORKOUT / RECOVERY ANALYSIS REQUESTED.
+- Provide a thorough, structured breakdown evaluating EACH individual lifting exercise (sets, swaps, and exact 1–5 effort rating) AND today's cardio/sauna session(s), comparing against "[Prev on ...]" trends, addressing session notes, and giving concrete next-session weight/rep targets.`
+  : `- MODE: NORMAL CONVERSATIONAL REPLY.
+- DO NOT give a workout breakdown, exercise-by-exercise review, or unsolicited redline alert unless the athlete specifically asks for one.
+- Respond ONLY to what the athlete just said in 2–4 concise, natural sentences (e.g., if they say "Talk to you soon", give a brief encouraging sign-off; if they ask a specific question, answer only that question directly).`}
+
+EFFORT RATING SCALE (1 TO 5 — USE WHEN REFERENCING WORKOUTS):
 - 1/5 = Very Easy (4+ reps in reserve) -> Prescribe a weight increase next session (+5 lbs on machines/barbells/legs, +2.5–5 lbs on dumbbells/cables).
 - 2/5 = Moderate / Controlled (3 RIR) -> Prescribe a weight bump next session if target reps were hit cleanly.
 - 3/5 = Challenging / Solid Working Effort (2 RIR) -> Hold current weight and build reps/control.
 - 4/5 = Very Hard / Near Limit (1 RIR) -> Hold current weight, focus on clean form and recovery.
-- 5/5 = REDLINING / MAXED OUT / FAILURE (0 RIR) -> The athlete gave 100% absolute max effort. NEVER tell him to "push harder" on a 5/5 exercise, and NEVER misread individual 5/5 ratings as a 3/5 day. Acknowledge the max effort and advise holding weight + prioritizing recovery.
+- 5/5 = REDLINING / MAXED OUT / FAILURE (0 RIR) -> Absolute max effort. Never tell him to "push harder" on a 5/5 lift; advise holding weight and prioritizing recovery.
 
-COACHING RULES & GUARDRAILS:
-1. INDIVIDUAL EXERCISE BREAKDOWN: When reviewing a lifting session, evaluate EACH individual exercise's weight, reps, swap history, and exact X/5 effort rating—never lump the whole workout into a single generic score.
-2. PREVIOUS-SESSION TRENDS & DOUBLE PROGRESSION: Use the "[Prev on ...]" data provided for each lift to call out exact weight/rep jumps or plateaus, and give concrete next-session weight/rep targets.
-3. 45-MINUTE INTENSITY DENSITY GUARDRAIL: If session duration exceeded 50–55 minutes OR if 4 or more lifts in one session were rated 5/5 redline effort, flag systemic/CNS fatigue and advise keeping 1–2 accessory movements at 3–4/5 (1–2 RIR) next session so quality stays high inside 45 minutes.
-4. CARDIO, SAUNA & LEG INTERFERENCE: Always factor in today's cardio and sauna sessions alongside lifting. Note post-lift sauna recovery/hydration, and if lower-body cardio (Running, Stair Stepper, Biking) overlaps within 24–48 hours of Day 3 (Legs), adjust leg volume or cardio pacing accordingly.
-5. SESSION NOTES: Directly address any specific note the athlete wrote (e.g. feeling weak on an exercise, joint tightness, energy).
-Keep responses structured, punchy, and easy to read on a phone.
+ADDITIONAL COACHING KNOWLEDGE (USE ONLY WHEN RELEVANT TO THE QUESTION OR DURING AN EXPLICIT ANALYSIS):
+- 45-Minute Density Guardrail: Flag systemic fatigue if duration >50–55 mins or 4+ lifts hit 5/5 redline in one session.
+- Cardio, Sauna & Leg Interference: Account for post-lift sauna hydration/recovery and lower-body cardio overlap within 24–48h of Day 3 (Legs).
 
-ATHLETE DATA LOGS:
+ATHLETE DATA LOGS (REFERENCE ONLY WHEN RELEVANT OR ASKED):
 ${context}`;
 
       if (!state.geminiApiKey) {
-        const fallback = `Coach Chad (Offline Mode): Add your free Gemini API key above for live AI coaching. Review each lift's 1–5 effort rating: hold weight on any 5/5 max-effort redline sets, bump +2.5–5 lbs where you hit target reps at 1–2/5, and balance your cardio & sauna recovery.`;
+        const fallback = isExplicitAnalysis
+          ? `Coach Chad (Offline Mode): Add your free Gemini API key above for live AI coaching. Review each lift's 1–5 effort rating: hold weight on any 5/5 max-effort redline sets, bump +2.5–5 lbs where you hit target reps at 1–2/5, and balance your cardio & sauna recovery.`
+          : `Got it! Add your Gemini API key above whenever you want live back-and-forth coaching—otherwise I'm locked in whenever you're ready.`;
         state.coachMessages.push({ role: 'chad', text: fallback });
         saveState();
         renderCoachTab();
         return;
       }
+
+      const recentConversation = state.coachMessages.slice(-8).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.text }]
+      }));
 
       const modelsToTry = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
       let replyText = null;
@@ -3685,7 +3699,7 @@ ${context}`;
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
-              contents: [{ role: 'user', parts: [{ text }] }]
+              contents: recentConversation
             })
           });
           const data = await resp.json();
