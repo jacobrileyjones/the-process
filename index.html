@@ -1533,12 +1533,11 @@
       const pill = document.getElementById('syncStatusPill');
       const label = document.getElementById('syncStatusLabel');
       if (!pill || !label) return;
+      const hasConfig = Boolean(normalizeSupabaseUrl(state.supabaseUrl) && String(state.supabaseAnonKey || '').trim());
       pill.classList.remove('synced', 'error');
-      if (!state.supabaseUrl || !state.supabaseAnonKey) {
+      if (!hasConfig) {
         label.textContent = 'Local';
-        return;
-      }
-      if (state.cloudSyncStatus === 'syncing') {
+      } else if (state.cloudSyncStatus === 'syncing') {
         pill.classList.add('synced');
         label.textContent = 'Syncing...';
       } else if (state.cloudSyncStatus === 'error') {
@@ -1550,31 +1549,67 @@
       }
     }
 
-    let cloudPushTimer = null;
-
-    function scheduleCloudPush(immediate = false) {
-      if (!state.supabaseUrl || !state.supabaseAnonKey) {
-        updateSyncPillUI();
-        return;
-      }
-      clearTimeout(cloudPushTimer);
-      cloudPushTimer = setTimeout(() => {
-        pushStateToSupabase(false);
-      }, immediate ? 10 : 700);
-    }
-
     function normalizeSupabaseUrl(rawUrl) {
-      return String(rawUrl || '')
-        .trim()
-        .replace(/\/rest\/v1\/?$/i, '')
-        .replace(/\/+$/, '');
+      let cleaned = String(rawUrl || '').trim();
+      if (!cleaned) return '';
+      cleaned = cleaned.replace(/\/rest\/v1\/?$/i, '');
+      cleaned = cleaned.replace(/\/+$/, '');
+      return cleaned;
     }
 
-    async function pushStateToSupabase(showToast = false) {
+    let cloudPushDebounceTimer = null;
+    function scheduleCloudPush(showToast = false) {
+      const baseUrl = normalizeSupabaseUrl(state.supabaseUrl);
+      const anonKey = String(state.supabaseAnonKey || '').trim();
+      if (!baseUrl || !anonKey) return;
+      clearTimeout(cloudPushDebounceTimer);
+      cloudPushDebounceTimer = setTimeout(() => {
+        pushStateToSupabase(showToast);
+      }, 900);
+    }
+
+    async function pushStateToSupabase(showToast = false, forceEmptyOverwrite = false) {
       const baseUrl = normalizeSupabaseUrl(state.supabaseUrl);
       const anonKey = String(state.supabaseAnonKey || '').trim();
       const userKey = String(state.supabaseUserKey || 'default_athlete').trim() || 'default_athlete';
       if (!baseUrl || !anonKey) return false;
+
+      const localHasLogs = (Array.isArray(state.history) && state.history.length > 0) ||
+                           (Array.isArray(state.cardioLogs) && state.cardioLogs.length > 0);
+
+      if (!localHasLogs && !forceEmptyOverwrite) {
+        try {
+          const checkEndpoint = `${baseUrl}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(userKey)}&select=payload`;
+          const checkResp = await fetch(checkEndpoint, {
+            method: 'GET',
+            headers: {
+              'apikey': anonKey,
+              'Authorization': `Bearer ${anonKey}`
+            }
+          });
+          if (checkResp.ok) {
+            const existingRows = await checkResp.json();
+            const remotePayload = existingRows && existingRows[0] && existingRows[0].payload;
+            const remoteW = remotePayload && Array.isArray(remotePayload.history) ? remotePayload.history.length : 0;
+            const remoteC = remotePayload && Array.isArray(remotePayload.cardioLogs) ? remotePayload.cardioLogs.length : 0;
+            if (remoteW > 0 || remoteC > 0) {
+              state.cloudSyncStatus = 'synced';
+              updateSyncPillUI();
+              if (showToast) {
+                openConfirmModal({
+                  title: 'Cloud Backup Protected',
+                  message: `Your device currently has 0 logs, while Supabase has ${remoteW} workouts and ${remoteC} cardio logs saved. Do you want to restore your cloud data instead?`,
+                  confirmLabel: 'Restore Cloud Data',
+                  onConfirm: () => pullStateFromSupabase(true)
+                });
+              }
+              return false;
+            }
+          }
+        } catch (e) {
+          // Proceed if pre-check network call fails
+        }
+      }
 
       state.cloudSyncStatus = 'syncing';
       updateSyncPillUI();
