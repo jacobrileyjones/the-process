@@ -1731,6 +1731,70 @@
       await saveSupabaseSettings('pull');
     }
 
+    function applyUrlBootstrapParams() {
+      try {
+        const hash = window.location.hash ? window.location.hash.slice(1) : '';
+        const search = window.location.search ? window.location.search.slice(1) : '';
+        const params = new URLSearchParams(hash || search);
+        const sbUrl = params.get('sbUrl');
+        const sbKey = params.get('sbKey');
+        const sbUser = params.get('sbUser');
+        const gemKey = params.get('gemKey');
+        let updated = false;
+
+        if (sbUrl) {
+          state.supabaseUrl = normalizeSupabaseUrl(sbUrl);
+          updated = true;
+        }
+        if (sbKey) {
+          state.supabaseAnonKey = sbKey.trim();
+          updated = true;
+        }
+        if (sbUser) {
+          state.supabaseUserKey = sbUser.trim() || 'default_athlete';
+          updated = true;
+        }
+        if (gemKey) {
+          state.geminiApiKey = gemKey.trim();
+          updated = true;
+        }
+
+        if (updated) {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(buildPersistPayload()));
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+        }
+      } catch (e) {}
+    }
+
+    function copyMagicSetupLink() {
+      const baseHref = window.location.href.split('#')[0].split('?')[0];
+      const params = new URLSearchParams();
+      if (state.supabaseUrl) params.set('sbUrl', normalizeSupabaseUrl(state.supabaseUrl));
+      if (state.supabaseAnonKey) params.set('sbKey', state.supabaseAnonKey.trim());
+      if (state.supabaseUserKey) params.set('sbUser', state.supabaseUserKey.trim());
+      if (state.geminiApiKey) params.set('gemKey', state.geminiApiKey.trim());
+      const fullLink = `${baseHref}#${params.toString()}`;
+
+      const tempInput = document.createElement('textarea');
+      tempInput.value = fullLink;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      try {
+        document.execCommand('copy');
+        triggerToast('Copied Magic Setup Link! Bookmark or Add to Home Screen from that URL.');
+      } catch (e) {
+        triggerToast('Could not copy link');
+      }
+      document.body.removeChild(tempInput);
+    }
+
+    function reloadLatestAppVersion() {
+      const baseHref = window.location.href.split('#')[0].split('?')[0];
+      window.location.href = `${baseHref}?v=${Date.now()}`;
+    }
+
     function openCloudSyncModal() {
       const sqlSnippet = `create table if not exists public.the_process_state (
   user_key text primary key,
@@ -1764,6 +1828,15 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         <div class="grid-2" style="margin-bottom:10px;">
           <button type="button" class="btn-secondary btn-block" onclick="saveSupabaseSettings('pull')">&#8595; Pull from Cloud</button>
           <button type="button" class="btn-primary btn-block" onclick="saveSupabaseSettings('push')">&#8593; Save &amp; Push</button>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:8px;">
+          <button type="button" class="btn-secondary btn-block" onclick="reloadLatestAppVersion()">
+            &#8635; Reload App Update
+          </button>
+          <button type="button" class="btn-secondary btn-block" onclick="copyMagicSetupLink()">
+            &#128279; Copy Setup Link
+          </button>
         </div>
 
         <button type="button" class="btn-secondary btn-block" style="margin-bottom:8px;" onclick="inspectAllSupabaseProfiles()">
@@ -3671,6 +3744,7 @@ ${context}`;
 
     window.addEventListener('DOMContentLoaded', async () => {
       loadState();
+      applyUrlBootstrapParams();
       updateSyncPillUI();
       updateTimerUI();
       switchTab(state.activeTab || 'workout');
