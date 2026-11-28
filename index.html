@@ -1563,8 +1563,15 @@
       }, immediate ? 10 : 700);
     }
 
+    function normalizeSupabaseUrl(rawUrl) {
+      return String(rawUrl || '')
+        .trim()
+        .replace(/\/rest\/v1\/?$/i, '')
+        .replace(/\/+$/, '');
+    }
+
     async function pushStateToSupabase(showToast = false) {
-      const baseUrl = String(state.supabaseUrl || '').trim().replace(/\/+$/, '');
+      const baseUrl = normalizeSupabaseUrl(state.supabaseUrl);
       const anonKey = String(state.supabaseAnonKey || '').trim();
       const userKey = String(state.supabaseUserKey || 'default_athlete').trim() || 'default_athlete';
       if (!baseUrl || !anonKey) return false;
@@ -1606,7 +1613,7 @@
     }
 
     async function pullStateFromSupabase(showToast = false) {
-      const baseUrl = String(state.supabaseUrl || '').trim().replace(/\/+$/, '');
+      const baseUrl = normalizeSupabaseUrl(state.supabaseUrl);
       const anonKey = String(state.supabaseAnonKey || '').trim();
       const userKey = String(state.supabaseUserKey || 'default_athlete').trim() || 'default_athlete';
       if (!baseUrl || !anonKey) return false;
@@ -1625,21 +1632,22 @@
         });
 
         if (!resp.ok) {
-          throw new Error(`HTTP ${resp.status}`);
+          const errText = await resp.text().catch(() => '');
+          throw new Error(`HTTP ${resp.status} ${errText}`.trim());
         }
         const rows = await resp.json();
         if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
           const remotePayload = rows[0].payload;
-          const preservedUrl = state.supabaseUrl;
-          const preservedKey = state.supabaseAnonKey;
-          const preservedUser = state.supabaseUserKey;
+          const preservedUrl = baseUrl;
+          const preservedKey = anonKey;
+          const preservedUser = userKey;
           const preservedGemini = state.geminiApiKey;
 
           applyParsedPayload(remotePayload);
 
-          if (!state.supabaseUrl) state.supabaseUrl = preservedUrl;
-          if (!state.supabaseAnonKey) state.supabaseAnonKey = preservedKey;
-          if (!state.supabaseUserKey) state.supabaseUserKey = preservedUser;
+          state.supabaseUrl = preservedUrl;
+          state.supabaseAnonKey = preservedKey;
+          state.supabaseUserKey = preservedUser;
           if (!state.geminiApiKey && preservedGemini) state.geminiApiKey = preservedGemini;
 
           try {
@@ -1651,21 +1659,76 @@
           updateSyncPillUI();
           updateTimerUI();
           switchTab(state.activeTab || 'workout');
-          if (showToast) triggerToast('Restored workout history from Supabase!');
+          if (showToast) {
+            const wCount = Array.isArray(state.history) ? state.history.length : 0;
+            const cCount = Array.isArray(state.cardioLogs) ? state.cardioLogs.length : 0;
+            triggerToast(`Restored ${wCount} workouts & ${cCount} cardio logs!`);
+          }
           return true;
         } else {
           state.cloudSyncStatus = 'synced';
           updateSyncPillUI();
-          if (showToast) triggerToast('Connected! No remote backup found yet — pushing current data.');
-          await pushStateToSupabase(false);
-          return true;
+          if (showToast) triggerToast(`No backup found under profile "${userKey}". Tap Check Saved Cloud Backups.`);
+          return false;
         }
       } catch (err) {
         state.cloudSyncStatus = 'error';
         updateSyncPillUI();
-        if (showToast) triggerToast('Could not connect to Supabase — verify URL & key');
+        if (showToast) triggerToast(`Pull failed: ${err.message || 'Check URL & key'}`);
         return false;
       }
+    }
+
+    async function inspectAllSupabaseProfiles() {
+      const urlEl = document.getElementById('sbUrlInput');
+      const keyEl = document.getElementById('sbKeyInput');
+      const listContainer = document.getElementById('sbProfilesList');
+      const baseUrl = normalizeSupabaseUrl(urlEl ? urlEl.value : state.supabaseUrl);
+      const anonKey = String(keyEl ? keyEl.value : state.supabaseAnonKey).trim();
+      if (!baseUrl || !anonKey || !listContainer) {
+        triggerToast('Enter Supabase URL and Key first');
+        return;
+      }
+      listContainer.innerHTML = '<div style="font-size:12px;color:var(--text-secondary);">Checking database rows...</div>';
+      try {
+        const endpoint = `${baseUrl}/rest/v1/the_process_state?select=user_key,updated_at,payload&order=updated_at.desc`;
+        const resp = await fetch(endpoint, {
+          method: 'GET',
+          headers: {
+            'apikey': anonKey,
+            'Authorization': `Bearer ${anonKey}`
+          }
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const rows = await resp.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          listContainer.innerHTML = '<div style="font-size:12px;color:#fda4af;">Table is empty (0 rows found in the_process_state).</div>';
+          return;
+        }
+        listContainer.innerHTML = rows.map((r) => {
+          const p = r.payload || {};
+          const wCount = Array.isArray(p.history) ? p.history.length : 0;
+          const cCount = Array.isArray(p.cardioLogs) ? p.cardioLogs.length : 0;
+          const updatedStr = r.updated_at ? new Date(r.updated_at).toLocaleString() : 'Unknown';
+          return `
+            <div style="background:var(--bg-card-inner);border:1px solid var(--border-subtle);border-radius:10px;padding:9px 10px;margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <div style="font-size:12px;font-weight:800;color:#fff;">${escapeHtml(r.user_key)}</div>
+                <div style="font-size:11px;color:var(--text-secondary);">${wCount} workouts • ${cCount} cardio • ${escapeHtml(updatedStr)}</div>
+              </div>
+              <button type="button" class="btn-primary btn-compact" data-profile-key="${escapeHtml(r.user_key)}" onclick="restoreSpecificProfile(this.getAttribute('data-profile-key'))">Restore</button>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        listContainer.innerHTML = `<div style="font-size:12px;color:#fda4af;">Error reading table: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function restoreSpecificProfile(userKey) {
+      const userEl = document.getElementById('sbUserKeyInput');
+      if (userEl) userEl.value = userKey;
+      await saveSupabaseSettings('pull');
     }
 
     function openCloudSyncModal() {
@@ -1674,44 +1737,39 @@
   payload jsonb not null,
   updated_at timestamptz not null default now()
 );
-
 alter table public.the_process_state enable row level security;
-
 drop policy if exists "Allow user_key read/write" on public.the_process_state;
-create policy "Allow user_key read/write"
-on public.the_process_state
-for all
-using (true)
-with check (true);`;
+create policy "Allow user_key read/write" on public.the_process_state for all using (true) with check (true);`;
 
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="margin:0;font-size:15px;font-weight:900;">Supabase Cloud Backup</h3>
+          <h3 style="margin:0;font-size:15px;font-weight:900;">Supabase Cloud Sync</h3>
           <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
         <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">
-          Connect your free Supabase database so your workout history, cardio logs, swaps, and API key survive GitHub updates and sync across devices.
+          Connect your Supabase project so all workouts, cardio/sauna logs, and swaps stay backed up across GitHub updates.
         </p>
-
         <div class="field-group">
           <label class="field-label" for="sbUrlInput">Supabase Project URL</label>
           <input id="sbUrlInput" class="text-input" type="url" value="${escapeHtml(state.supabaseUrl)}" placeholder="https://xxxx.supabase.co" />
         </div>
-
         <div class="field-group">
           <label class="field-label" for="sbKeyInput">Supabase Publishable / Anon Key</label>
-          <input id="sbKeyInput" class="text-input" type="password" value="${escapeHtml(state.supabaseAnonKey)}" placeholder="eyJ... or sb_publishable_..." />
+          <input id="sbKeyInput" class="text-input" type="password" value="${escapeHtml(state.supabaseAnonKey)}" placeholder="sb_publishable_... or eyJ..." />
         </div>
-
         <div class="field-group">
           <label class="field-label" for="sbUserKeyInput">Profile Key</label>
           <input id="sbUserKeyInput" class="text-input" type="text" value="${escapeHtml(state.supabaseUserKey || 'default_athlete')}" placeholder="default_athlete" />
         </div>
-
         <div class="grid-2" style="margin-bottom:10px;">
           <button type="button" class="btn-secondary btn-block" onclick="saveSupabaseSettings('pull')">&#8595; Pull from Cloud</button>
           <button type="button" class="btn-primary btn-block" onclick="saveSupabaseSettings('push')">&#8593; Save &amp; Push</button>
         </div>
+
+        <button type="button" class="btn-secondary btn-block" style="margin-bottom:8px;" onclick="inspectAllSupabaseProfiles()">
+          &#128269; Check Saved Cloud Backups
+        </button>
+        <div id="sbProfilesList"></div>
 
         <details style="margin-top:8px;">
           <summary style="font-size:11px;font-weight:700;color:var(--text-secondary);cursor:pointer;">Show Supabase Table SQL (Already Created)</summary>
@@ -1724,7 +1782,7 @@ with check (true);`;
       const urlEl = document.getElementById('sbUrlInput');
       const keyEl = document.getElementById('sbKeyInput');
       const userEl = document.getElementById('sbUserKeyInput');
-      state.supabaseUrl = (urlEl ? urlEl.value : '').trim();
+      state.supabaseUrl = normalizeSupabaseUrl(urlEl ? urlEl.value : '');
       state.supabaseAnonKey = (keyEl ? keyEl.value : '').trim();
       state.supabaseUserKey = (userEl ? userEl.value : '').trim() || 'default_athlete';
 
@@ -1736,7 +1794,7 @@ with check (true);`;
         state.cloudSyncStatus = 'local';
         updateSyncPillUI();
         closeModal();
-        triggerToast('Cleared cloud credentials (Local mode)');
+        triggerToast('Cleared cloud credentials (using local storage)');
         return;
       }
 
@@ -1786,10 +1844,12 @@ with check (true);`;
       };
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h3 style="margin:0;font-size:15px;font-weight:900;color:#fff;">${escapeHtml(title)}</h3>
+          <h3 style="margin:0;font-size:15px;font-weight:900;">${escapeHtml(title || 'Confirm Delete')}</h3>
           <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
-        <p style="font-size:13px;color:var(--text-secondary);margin:0 0 14px 0;">${escapeHtml(message)}</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin:0 0 16px 0;">
+          ${escapeHtml(message || 'Are you sure you want to delete this item?')}
+        </p>
         <div class="grid-2">
           <button type="button" class="btn-secondary btn-block" onclick="closeModal()">Cancel</button>
           <button type="button" class="btn-danger btn-block" onclick="window._pendingConfirmAction()">${escapeHtml(confirmLabel)}</button>
@@ -1829,34 +1889,37 @@ with check (true);`;
       return Math.round(num * 60);
     }
 
+    /* Silent background session timer — no ticking clock on screen */
     function updateTimerUI() {
       const headerPill = document.getElementById('headerSessionPill');
       const headerText = document.getElementById('headerSessionText');
       if (headerPill && headerText) {
-        headerPill.classList.toggle('active', state.stopwatchRunning);
-        headerText.textContent = state.stopwatchRunning
-          ? 'In Progress'
-          : (state.stopwatchSeconds > 0 ? 'Paused' : 'Ready');
+        if (state.stopwatchRunning) {
+          headerPill.classList.add('active');
+          headerText.textContent = 'In Session';
+        } else if (state.stopwatchSeconds > 0) {
+          headerPill.classList.remove('active');
+          headerText.textContent = 'Paused';
+        } else {
+          headerPill.classList.remove('active');
+          headerText.textContent = 'Ready';
+        }
       }
 
       if (state.activeTab === 'workout') {
-        const statusLabel = document.getElementById('sessionBannerHeadline');
-        const statusSub = document.getElementById('sessionBannerSubtext');
         const mainBtn = document.getElementById('mainStopwatchBtn');
-        if (statusLabel) {
-          statusLabel.textContent = state.stopwatchRunning
-            ? 'Workout in Progress'
-            : (state.stopwatchSeconds > 0 ? 'Workout Paused' : 'Ready to Train');
-        }
-        if (statusSub) {
-          statusSub.textContent = state.stopwatchRunning
-            ? 'Tracking duration silently in the background'
-            : (state.stopwatchSeconds > 0 ? 'Tap Resume Workout when ready' : 'Tap Start Workout to begin tracking duration');
-        }
+        const statusDesc = document.getElementById('sessionStatusSubtext');
         if (mainBtn) {
           mainBtn.innerHTML = state.stopwatchRunning
-            ? '&#9208; Pause Workout'
-            : (state.stopwatchSeconds > 0 ? '&#9654; Resume Workout' : '&#9654; Start Workout');
+            ? '&#9208; Pause Session'
+            : (state.stopwatchSeconds > 0 ? '&#9654; Resume Session' : '&#9654; Start Workout');
+        }
+        if (statusDesc) {
+          statusDesc.textContent = state.stopwatchRunning
+            ? 'Tracking workout duration silently in background'
+            : (state.stopwatchSeconds > 0
+                ? 'Session timer paused — tap Resume when ready'
+                : 'Tap Start Workout to begin tracking session duration');
         }
       }
     }
@@ -1865,13 +1928,23 @@ with check (true);`;
       state.stopwatchRunning = !state.stopwatchRunning;
       saveState();
       updateTimerUI();
-      triggerToast(state.stopwatchRunning ? 'Workout started (tracking silently)' : 'Workout paused');
+      if (state.activeTab === 'workout') renderWorkoutTab();
+      triggerToast(state.stopwatchRunning ? 'Workout session started' : 'Workout session paused');
+    }
+
+    function resetWorkoutTimer() {
+      state.stopwatchRunning = false;
+      state.stopwatchSeconds = 0;
+      saveState();
+      updateTimerUI();
+      if (state.activeTab === 'workout') renderWorkoutTab();
+      triggerToast('Session timer reset');
     }
 
     setInterval(() => {
       if (state.stopwatchRunning) {
         state.stopwatchSeconds += 1;
-        if (state.stopwatchSeconds % 10 === 0) saveState();
+        if (state.stopwatchSeconds % 5 === 0) saveState();
       }
     }, 1000);
 
@@ -1881,14 +1954,12 @@ with check (true);`;
     }
 
     function getExerciseSwapInfo(ex) {
-      const activeName = getExerciseName(ex);
-      const isSwapped = activeName !== ex.name;
-      const isCustomSwap = isSwapped && Array.isArray(state.customSwaps[ex.id]) && state.customSwaps[ex.id].includes(activeName);
+      const currentName = getExerciseName(ex);
+      const isSwapped = currentName !== ex.name;
       return {
-        activeName,
+        currentName,
         originalName: ex.name,
-        isSwapped,
-        swapType: isSwapped ? (isCustomSwap ? 'Custom Swap' : 'Preset Swap') : null
+        isSwapped
       };
     }
 
@@ -1939,41 +2010,11 @@ with check (true);`;
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId];
       if (!rows || !rows[setIndex]) return;
-      const parsedReps = Math.max(0, parseInt(newRepsRaw, 10) || 0);
-      for (let i = setIndex; i < rows.length; i++) {
-        rows[i].reps = parsedReps;
-        const inputEl = document.getElementById(`r_${dayId}_${exId}_${i}`);
-        if (inputEl && i > setIndex) {
-          inputEl.value = parsedReps;
-        }
-      }
+      rows[setIndex].reps = Math.max(0, parseInt(newRepsRaw, 10) || 0);
       saveState();
     }
 
-    function deleteSetFromExercise(dayId, exId, setIndex) {
-      ensureDayInitialized(dayId);
-      const rows = state.setsByDay[dayId][exId] || [];
-      if (rows.length <= 1) {
-        triggerToast('Keep at least 1 set on the exercise.');
-        return;
-      }
-      openConfirmModal({
-        title: 'Remove Set?',
-        message: `Are you sure you want to delete Set ${setIndex + 1}?`,
-        confirmLabel: 'Remove Set',
-        onConfirm: () => {
-          rows.splice(setIndex, 1);
-          rows.forEach((r, idx) => {
-            r.setNum = idx + 1;
-          });
-          state.setsByDay[dayId][exId] = rows;
-          saveState();
-          renderWorkoutTab();
-          triggerToast('Set removed');
-        }
-      });
-    }
-
+    /* Checking off a set no longer auto-starts the session timer */
     function toggleSetDone(dayId, exId, setIndex) {
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId];
@@ -1996,6 +2037,28 @@ with check (true);`;
       state.setsByDay[dayId][exId] = rows;
       saveState();
       renderWorkoutTab();
+    }
+
+    function removeSetFromExercise(dayId, exId, setIndex) {
+      ensureDayInitialized(dayId);
+      const rows = state.setsByDay[dayId][exId] || [];
+      if (rows.length <= 1) {
+        triggerToast('Keep at least 1 set on the exercise.');
+        return;
+      }
+      openConfirmModal({
+        title: 'Delete Set?',
+        message: `Remove Set ${setIndex + 1} from this exercise?`,
+        confirmLabel: 'Delete Set',
+        onConfirm: () => {
+          rows.splice(setIndex, 1);
+          rows.forEach((r, idx) => { r.setNum = idx + 1; });
+          state.setsByDay[dayId][exId] = rows;
+          saveState();
+          renderWorkoutTab();
+          triggerToast('Removed set');
+        }
+      });
     }
 
     function setEffortRating(exId, rating) {
@@ -2047,7 +2110,7 @@ with check (true);`;
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h3 style="margin:0;font-size:15px;font-weight:900;">Swap Entire ${escapeHtml(currentEff.shortName)} Routine</h3>
-          <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
+          <button class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
         <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">
           Switch all exercises for today (great for an extra Pull day, upper/lower pivot, or custom body-part focus).
@@ -2061,7 +2124,7 @@ with check (true);`;
           <div class="field-group">
             <input id="customDayExercisesInput" class="text-input" placeholder="Exercises separated by commas (optional)" />
           </div>
-          <button type="button" class="btn-secondary btn-block" onclick="createAndApplyCustomDay('${slotDayId}')">
+          <button class="btn-secondary btn-block" onclick="createAndApplyCustomDay('${slotDayId}')">
             + Create &amp; Switch to Custom Day
           </button>
         </div>
@@ -2112,10 +2175,8 @@ with check (true);`;
         ? rawExList
         : [
             `${rawTitle} Compound Movement`,
-            `${rawTitle} Machine Press or Row`,
-            `${rawTitle} Cable Isolation`,
-            `${rawTitle} Dumbbell Movement`,
-            `${rawTitle} Finisher`
+            `${rawTitle} Machine / Cable Press or Row`,
+            `${rawTitle} Isolation Finisher`
           ];
 
       const customId = `custom_${Date.now()}`;
@@ -2137,8 +2198,8 @@ with check (true);`;
           cue: 'Control the eccentric (2-3 seconds), brace core, and train with clean mechanics.',
           swapBank: [
             'Hammer Strength Machine Alternative',
-            'Dual Cable Alternative',
-            'Dumbbell Alternative'
+            'Dual Cable / Pulley Alternative',
+            'Dumbbell / Bodyweight Alternative'
           ]
         }))
       };
@@ -2156,9 +2217,7 @@ with check (true);`;
     }
 
     function openSwapModal(exId) {
-      const allEx = PROGRAM_DAYS.flatMap((d) => d.exercises)
-        .concat(Object.values(state.customDayTemplates || {}).flatMap((d) => d.exercises || []))
-        .concat(Object.values(state.extraExercises).flat());
+      const allEx = PROGRAM_DAYS.flatMap((d) => d.exercises).concat(Object.values(state.extraExercises).flat());
       const ex = allEx.find((item) => item.id === exId);
       if (!ex) return;
       const currentName = getExerciseName(ex);
@@ -2166,11 +2225,9 @@ with check (true);`;
 
       const buttonsHtml = bank.map((alt) => {
         const active = alt === currentName;
-        const isCustom = Array.isArray(state.customSwaps[exId]) && state.customSwaps[exId].includes(alt);
         return `
-          <button type="button" class="${active ? 'btn-primary' : 'btn-secondary'} btn-block" style="justify-content:space-between;margin-bottom:8px;" onclick="applyExerciseSwap('${exId}', '${escapeHtml(alt).replace(/'/g, "\\'")}')">
-            <span>${active ? '&#10003; ' : '&#8644; '}${escapeHtml(alt)}</span>
-            ${isCustom ? '<span style="font-size:10px;opacity:0.8;">Custom</span>' : ''}
+          <button class="${active ? 'btn-primary' : 'btn-secondary'} btn-block" style="justify-content:flex-start;margin-bottom:8px;" onclick="applyExerciseSwap('${exId}', '${escapeHtml(alt).replace(/'/g, "\\'")}')">
+            ${active ? '&#10003; ' : '&#8644; '}${escapeHtml(alt)}
           </button>
         `;
       }).join('');
@@ -2178,15 +2235,15 @@ with check (true);`;
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h3 style="margin:0;font-size:15px;font-weight:900;">Swap Exercise</h3>
-          <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
+          <button class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
-        <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">Original: ${escapeHtml(ex.name)} (${escapeHtml(ex.muscle)})</p>
+        <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">Programmed: ${escapeHtml(ex.name)} (${escapeHtml(ex.muscle)})</p>
         <div>${buttonsHtml}</div>
         <div class="field-group" style="margin-top:12px;">
           <label class="field-label" for="customSwapInput">Custom Crunch Machine / Exercise</label>
           <input id="customSwapInput" class="text-input" placeholder="e.g. Hammer Strength Row" />
         </div>
-        <button type="button" class="btn-secondary btn-block" onclick="applyCustomSwap('${exId}')">Save &amp; Use Custom Swap</button>
+        <button class="btn-secondary btn-block" onclick="applyCustomSwap('${exId}')">Save &amp; Use Custom Swap</button>
       `);
     }
 
@@ -2215,11 +2272,11 @@ with check (true);`;
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <h3 style="margin:0;font-size:15px;font-weight:900;">Add Extra Exercise</h3>
-          <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
+          <button class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
         <div class="field-group">
           <label class="field-label" for="extraExName">Exercise Name</label>
-          <input id="extraExName" class="text-input" placeholder="e.g. Cable Lateral Raise" />
+          <input id="extraExName" class="text-input" placeholder="e.g. Cable Lateral Raise or Rear Delt Fly" />
         </div>
         <div class="grid-2">
           <div class="field-group">
@@ -2231,7 +2288,7 @@ with check (true);`;
             <input id="extraExWeight" class="text-input" type="number" value="40" min="0" />
           </div>
         </div>
-        <button type="button" class="btn-primary btn-block" onclick="saveExtraExercise()">Add to Today's Workout</button>
+        <button class="btn-primary btn-block" onclick="saveExtraExercise()">Add to Today's Workout</button>
       `);
     }
 
@@ -2283,10 +2340,8 @@ with check (true);`;
           totalVolume += exVol;
           completedEx.push({
             id: ex.id,
-            name: swapInfo.activeName,
-            originalName: swapInfo.originalName,
-            isSwapped: swapInfo.isSwapped,
-            swapType: swapInfo.swapType,
+            name: swapInfo.currentName,
+            swappedFrom: swapInfo.isSwapped ? swapInfo.originalName : '',
             effort,
             volume: exVol,
             sets: doneRows.map((r) => ({ setNum: r.setNum, weight: r.weight, reps: r.reps }))
@@ -2294,15 +2349,14 @@ with check (true);`;
 
           const topWeight = Math.max(...doneRows.map((r) => Number(r.weight) || 0));
           const minReps = Math.min(...doneRows.map((r) => Number(r.reps) || 0));
-          if (topWeight > 0) {
-            if (effort <= 2 && minReps >= ex.defaultReps) {
-              const bump = topWeight >= 100 ? 5 : 2.5;
-              state.targets[ex.id] = { weight: topWeight + bump, reps: ex.defaultReps };
-            } else {
-              state.targets[ex.id] = { weight: topWeight, reps: ex.defaultReps };
-            }
+          if (effort <= 2 && minReps >= ex.defaultReps && topWeight > 0) {
+            const bump = topWeight >= 100 ? 5 : 2.5;
+            state.targets[ex.id] = { weight: topWeight + bump, reps: ex.defaultReps };
+          } else {
+            state.targets[ex.id] = { weight: topWeight, reps: ex.defaultReps };
           }
         }
+        delete state.efforts[ex.id];
       });
 
       if (completedEx.length === 0) {
@@ -2317,12 +2371,10 @@ with check (true);`;
       state.history.unshift({
         id: `h_${Date.now()}`,
         isoDate: todayIso,
-        date: formatIsoDateLabel(todayIso),
-        completedAt: formatDateTimeStamp(todayIso),
+        date: formatDateTimeStamp(todayIso),
         dayId: day.id,
         dayTitle: `${day.shortName}: ${day.title}`,
-        isDaySwapped: Boolean(day.isDaySwapped),
-        durationFormatted: formatStopwatch(elapsedSec),
+        durationFormatted: elapsedSec > 0 ? formatStopwatch(elapsedSec) : 'Un-timed',
         durationSeconds: elapsedSec,
         totalSets,
         totalVolume,
@@ -2330,12 +2382,8 @@ with check (true);`;
         exercises: completedEx
       });
 
-      // Reset timer, checkmarks, notes, and effort ratings for a clean next session
       state.stopwatchRunning = false;
       state.stopwatchSeconds = 0;
-      exercises.forEach((ex) => {
-        delete state.efforts[ex.id];
-      });
       delete state.setsByDay[day.id];
       delete state.notesByDay[day.id];
       ensureDayInitialized(day.id);
@@ -2343,7 +2391,7 @@ with check (true);`;
       saveState();
       updateTimerUI();
       renderWorkoutTab();
-      triggerToast(`Logged ${day.title} (${formatStopwatch(elapsedSec)})`);
+      triggerToast(`Logged ${day.title}!`);
     }
 
     function renderWorkoutTab() {
@@ -2356,7 +2404,7 @@ with check (true);`;
         const eff = getEffectiveDay(d.id);
         const label = eff.isDaySwapped ? `${eff.pillLabel}*` : eff.pillLabel;
         return `
-          <button type="button" class="day-pill ${active}" onclick="selectDay('${d.id}')">
+          <button class="day-pill ${active}" onclick="selectDay('${d.id}')">
             <span class="day-pill-num">${d.shortName}</span>
             <span class="day-pill-name">${escapeHtml(label)}</span>
           </button>
@@ -2401,7 +2449,6 @@ with check (true);`;
             </td>
             <td>
               <input
-                id="r_${day.id}_${ex.id}_${idx}"
                 class="num-input"
                 type="number"
                 inputmode="numeric"
@@ -2411,7 +2458,6 @@ with check (true);`;
             </td>
             <td>
               <button
-                type="button"
                 class="done-check-btn ${row.done ? 'completed' : ''}"
                 onclick="toggleSetDone('${day.id}', '${ex.id}', ${idx})"
                 aria-label="Mark set ${idx + 1} complete"
@@ -2420,48 +2466,39 @@ with check (true);`;
               </button>
             </td>
             <td>
-              <button
-                type="button"
-                class="remove-set-btn"
-                onclick="deleteSetFromExercise('${day.id}', '${ex.id}', ${idx})"
-                aria-label="Remove set ${idx + 1}"
-                title="Remove set"
-              >&#10005;</button>
+              ${rows.length > 1
+                ? `<button type="button" class="remove-set-btn" onclick="removeSetFromExercise('${day.id}', '${ex.id}', ${idx})" aria-label="Remove set ${idx + 1}" title="Remove set">&#10005;</button>`
+                : ''}
             </td>
           </tr>
         `).join('');
 
         const effortBtnsHtml = [1, 2, 3, 4, 5].map((n) => `
           <button
-            type="button"
             class="effort-btn ${selectedEffort === n ? 'selected' : ''}"
             onclick="setEffortRating('${ex.id}', ${n})"
             title="Effort ${n} of 5"
           >${n}</button>
         `).join('');
 
-        const swapSubtitle = swapInfo.isSwapped
-          ? ` • ${swapInfo.swapType} (from ${escapeHtml(swapInfo.originalName)})`
-          : '';
-
         return `
           <div class="card">
             <div class="card-header-row">
               <div style="min-width:0;flex:1;">
                 <div class="ex-title-wrap">
-                  <h3 class="card-title">${escapeHtml(swapInfo.activeName)}</h3>
+                  <h3 class="card-title">${escapeHtml(swapInfo.currentName)}</h3>
                   <button
                     type="button"
                     class="info-i-btn ${isCueOpen ? 'active' : ''}"
                     onclick="toggleExerciseCue('${ex.id}')"
-                    aria-label="Toggle form cue for ${escapeHtml(swapInfo.activeName)}"
+                    aria-label="Toggle form cue for ${escapeHtml(swapInfo.currentName)}"
                     aria-expanded="${isCueOpen}"
                     title="Show form cue"
                   >i</button>
                 </div>
-                <p class="card-subtitle">${escapeHtml(ex.muscle)}${swapSubtitle}</p>
+                <p class="card-subtitle">${escapeHtml(ex.muscle)}${swapInfo.isSwapped ? ` • Swapped from ${escapeHtml(swapInfo.originalName)}` : ''}</p>
               </div>
-              <button type="button" class="btn-secondary btn-compact" onclick="openSwapModal('${ex.id}')">&#8644; Swap</button>
+              <button class="btn-secondary" onclick="openSwapModal('${ex.id}')">&#8644; Swap</button>
             </div>
 
             <table class="sets-table">
@@ -2471,7 +2508,7 @@ with check (true);`;
                   <th>Weight</th>
                   <th>Reps</th>
                   <th>Done</th>
-                  <th>Del</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>${setRowsHtml}</tbody>
@@ -2491,19 +2528,19 @@ with check (true);`;
         `;
       }).join('');
 
-      const bannerHeadline = state.stopwatchRunning
-        ? 'Workout in Progress'
-        : (state.stopwatchSeconds > 0 ? 'Workout Paused' : 'Ready to Train');
-      const bannerSubtext = state.stopwatchRunning
-        ? 'Tracking duration silently in the background'
-        : (state.stopwatchSeconds > 0 ? 'Tap Resume Workout when ready' : 'Tap Start Workout to begin tracking duration');
       const startBtnLabel = state.stopwatchRunning
-        ? '&#9208; Pause Workout'
-        : (state.stopwatchSeconds > 0 ? '&#9654; Resume Workout' : '&#9654; Start Workout');
+        ? '&#9208; Pause Session'
+        : (state.stopwatchSeconds > 0 ? '&#9654; Resume Session' : '&#9654; Start Workout');
+
+      const sessionSubtext = state.stopwatchRunning
+        ? 'Tracking workout duration silently in background'
+        : (state.stopwatchSeconds > 0
+            ? 'Session timer paused — tap Resume when ready'
+            : 'Tap Start Workout to begin tracking session duration');
 
       const noteText = state.notesByDay[day.id] || '';
       const resetDayBtnHtml = day.isDaySwapped
-        ? `<button type="button" class="btn-secondary btn-compact" onclick="resetSwappedDay('${day.slotId}')">&#8634; Default</button>`
+        ? `<button class="btn-secondary btn-compact" onclick="resetSwappedDay('${day.slotId}')">&#8634; Default</button>`
         : '';
 
       const html = `
@@ -2511,10 +2548,13 @@ with check (true);`;
 
         <div class="session-control-bar">
           <div style="min-width:0;flex:1;">
-            <div id="sessionBannerHeadline" style="font-size:13px;font-weight:900;color:#fff;">${bannerHeadline}</div>
-            <div id="sessionBannerSubtext" style="font-size:11px;color:var(--text-secondary);margin-top:2px;">${bannerSubtext}</div>
+            <div style="font-size:11px;font-weight:800;letter-spacing:0.05em;text-transform:uppercase;color:var(--emerald);">Workout Session</div>
+            <div id="sessionStatusSubtext" style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${sessionSubtext}</div>
           </div>
-          <button type="button" id="mainStopwatchBtn" class="btn-primary" onclick="toggleWorkoutTimer()">${startBtnLabel}</button>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${state.stopwatchSeconds > 0 ? `<button type="button" class="icon-btn" onclick="resetWorkoutTimer()" title="Reset session timer">&#8634;</button>` : ''}
+            <button id="mainStopwatchBtn" type="button" class="btn-primary" onclick="toggleWorkoutTimer()">${startBtnLabel}</button>
+          </div>
         </div>
 
         ${fatigueBannerHtml}
@@ -2526,7 +2566,7 @@ with check (true);`;
               <p class="card-subtitle">${escapeHtml(day.warmup)}</p>
             </div>
             <div class="swap-day-actions">
-              <button type="button" class="btn-secondary btn-compact" onclick="openSwapDayModal('${day.slotId}')">&#8644; Swap Day</button>
+              <button class="btn-secondary btn-compact" onclick="openSwapDayModal('${day.slotId}')">&#8644; Swap Day</button>
               ${resetDayBtnHtml}
             </div>
           </div>
@@ -2534,7 +2574,7 @@ with check (true);`;
 
         ${exerciseCardsHtml}
 
-        <button type="button" class="btn-secondary btn-block" style="margin-bottom:12px;" onclick="openAddExerciseModal()">
+        <button class="btn-secondary btn-block" style="margin-bottom:12px;" onclick="openAddExerciseModal()">
           + Add Extra Exercise for Today
         </button>
 
@@ -2551,7 +2591,7 @@ with check (true);`;
           </div>
         </div>
 
-        <button type="button" class="btn-primary btn-block" style="padding:14px;font-size:14px;" onclick="completeWorkout()">
+        <button class="btn-primary btn-block" style="padding:14px;font-size:14px;" onclick="completeWorkout()">
           &#10003; Complete &amp; Log Workout
         </button>
       `;
@@ -2564,7 +2604,7 @@ with check (true);`;
         return tempF ? `${tempF}°F Sauna` : 'Heat Recovery';
       }
       const dist = parseFloat(distance) || 0;
-      if (!durationSeconds || dist <= 0) return '';
+      if (!durationSeconds || dist <= 0) return 'Enter time & distance';
       const mins = durationSeconds / 60;
       if (type === 'Row Indoor') {
         const pace500Sec = durationSeconds / (dist / 0.5);
@@ -2580,26 +2620,19 @@ with check (true);`;
       return `${formatDurationMMSS(paceSecPerMile)} /mi`;
     }
 
-    function updateCardioPacePreview(prefix = 'cardio') {
-      const typeEl = document.getElementById(`${prefix}Type`);
-      const durEl = document.getElementById(`${prefix}Duration`);
-      const distEl = document.getElementById(`${prefix}Distance`);
-      const tempEl = document.getElementById(`${prefix === 'cardio' ? 'saunaTemp' : 'missedSaunaTemp'}`);
-      const badgeEl = document.getElementById(`${prefix}PacePreview`);
-      if (!typeEl || !badgeEl) return;
+    function updateCardioLivePace() {
+      const typeEl = document.getElementById('cardioType');
+      const durEl = document.getElementById('cardioDuration');
+      const distEl = document.getElementById('cardioDistance');
+      const tempEl = document.getElementById('saunaTemp');
+      const previewEl = document.getElementById('livePacePreviewValue');
+      if (!typeEl || !previewEl) return;
 
-      const type = typeEl.value;
       const durSec = parseDurationToSeconds(durEl ? durEl.value : '');
-      const dist = parseFloat(distEl ? distEl.value : '0') || 0;
-      const temp = tempEl ? tempEl.value.trim() : '';
-
-      if (type === 'Sauna') {
-        badgeEl.textContent = temp ? `${temp}°F Sauna` : 'Heat Recovery';
-        return;
-      }
-
-      const pace = computePaceDisplay(type, durSec, dist, temp);
-      badgeEl.textContent = pace || 'Enter time & distance';
+      const distVal = distEl ? distEl.value : '';
+      const tempVal = tempEl ? tempEl.value.trim() : '';
+      const paceStr = computePaceDisplay(typeEl.value, durSec, distVal, tempVal);
+      previewEl.textContent = paceStr;
     }
 
     function handleCardioTypeChange() {
@@ -2610,7 +2643,22 @@ with check (true);`;
       const isSauna = typeEl.value === 'Sauna';
       saunaRow.style.display = isSauna ? 'flex' : 'none';
       distRow.style.display = isSauna ? 'none' : 'flex';
-      updateCardioPacePreview('cardio');
+      updateCardioLivePace();
+    }
+
+    function deleteCardioLog(logId) {
+      openConfirmModal({
+        title: 'Delete Activity Log?',
+        message: 'Are you sure you want to permanently delete this cardio/sauna entry?',
+        confirmLabel: 'Delete Entry',
+        onConfirm: () => {
+          state.cardioLogs = state.cardioLogs.filter((item) => item.id !== logId);
+          saveState();
+          if (state.activeTab === 'cardio') renderCardioTab();
+          else if (state.activeTab === 'progress') renderProgressTab();
+          triggerToast('Deleted session');
+        }
+      });
     }
 
     function addCardioLog(event) {
@@ -2632,13 +2680,13 @@ with check (true);`;
 
       const unit = type === 'Row Indoor' ? 'm' : (type === 'Stair Stepper' ? 'floors' : 'mi');
       const durationFormatted = formatDurationMMSS(durationSeconds);
-      const paceDisplay = computePaceDisplay(type, durationSeconds, distance, saunaTemp) || 'Logged';
+      const computedPace = computePaceDisplay(type, durationSeconds, distance, saunaTemp);
+      const paceDisplay = computedPace === 'Enter time & distance' ? 'Logged' : computedPace;
 
       state.cardioLogs.unshift({
         id: `c_${Date.now()}`,
         isoDate,
-        date: formatIsoDateLabel(isoDate),
-        completedAt: formatDateTimeStamp(isoDate),
+        date: formatDateTimeStamp(isoDate),
         type,
         environment: type === 'Sauna' ? 'Inside' : env,
         durationSeconds,
@@ -2655,42 +2703,23 @@ with check (true);`;
       triggerToast(`Logged ${type} (${durationFormatted})`);
     }
 
-    function deleteCardioLog(cardioId) {
-      const target = state.cardioLogs.find((c) => c.id === cardioId);
-      openConfirmModal({
-        title: 'Delete Cardio / Sauna Entry?',
-        message: `Are you sure you want to delete this ${target ? target.type : 'session'} entry?`,
-        confirmLabel: 'Delete Entry',
-        onConfirm: () => {
-          state.cardioLogs = state.cardioLogs.filter((c) => c.id !== cardioId);
-          saveState();
-          if (state.activeTab === 'progress') renderProgressTab();
-          else renderCardioTab();
-          triggerToast('Session removed');
-        }
-      });
-    }
-
     function renderCardioTab() {
       const todayIso = getLocalIsoDate();
-      const logsHtml = state.cardioLogs.map((item) => {
-        const stampText = item.completedAt || item.date;
-        return `
-          <div class="card">
-            <div class="card-header-row">
-              <div>
-                <h3 class="card-title">${escapeHtml(item.type)}</h3>
-                <p class="card-subtitle">${escapeHtml(stampText)} • ${escapeHtml(item.environment)} • ${escapeHtml(item.durationFormatted)}${item.distance > 0 ? ` • ${item.distance} ${escapeHtml(item.unit)}` : ''}</p>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span class="badge ${item.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">${escapeHtml(item.paceDisplay)}</span>
-                <button type="button" class="delete-row-btn" onclick="deleteCardioLog('${item.id}')" title="Delete entry">Delete</button>
-              </div>
+      const logsHtml = state.cardioLogs.map((item) => `
+        <div class="card">
+          <div class="card-header-row">
+            <div style="min-width:0;flex:1;">
+              <h3 class="card-title">${escapeHtml(item.type)}</h3>
+              <p class="card-subtitle">${escapeHtml(item.date)} • ${escapeHtml(item.environment)} • ${escapeHtml(item.durationFormatted)}${item.distance > 0 ? ` • ${item.distance} ${escapeHtml(item.unit)}` : ''}</p>
             </div>
-            ${item.notes ? `<p class="card-subtitle" style="margin-top:8px;">${escapeHtml(item.notes)}</p>` : ''}
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <span class="badge ${item.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">${escapeHtml(item.paceDisplay)}</span>
+              <button type="button" class="delete-row-btn" onclick="deleteCardioLog('${item.id}')" title="Delete entry">Delete</button>
+            </div>
           </div>
-        `;
-      }).join('');
+          ${item.notes ? `<p class="card-subtitle" style="margin-top:8px;">${escapeHtml(item.notes)}</p>` : ''}
+        </div>
+      `).join('');
 
       const html = `
         <div class="card">
@@ -2725,21 +2754,21 @@ with check (true);`;
             <div class="grid-2">
               <div class="field-group">
                 <label class="field-label" for="cardioDuration">Duration (MM:SS)</label>
-                <input id="cardioDuration" class="text-input" type="text" placeholder="e.g. 9:33 or 25:00" oninput="updateCardioPacePreview('cardio')" required />
+                <input id="cardioDuration" class="text-input" type="text" placeholder="e.g. 9:33 or 25:00" oninput="updateCardioLivePace()" required />
               </div>
               <div id="cardioDistanceGroup" class="field-group">
                 <label class="field-label" for="cardioDistance">Distance</label>
-                <input id="cardioDistance" class="text-input" type="number" step="any" inputmode="decimal" placeholder="e.g. 1.5 mi / m" oninput="updateCardioPacePreview('cardio')" />
+                <input id="cardioDistance" class="text-input" type="number" step="any" inputmode="decimal" placeholder="mi / m / floors" oninput="updateCardioLivePace()" />
               </div>
               <div id="saunaTempGroup" class="field-group" style="display:none;">
                 <label class="field-label" for="saunaTemp">Sauna Temp (°F)</label>
-                <input id="saunaTemp" class="text-input" type="number" inputmode="numeric" placeholder="e.g. 185" oninput="updateCardioPacePreview('cardio')" />
+                <input id="saunaTemp" class="text-input" type="number" inputmode="numeric" placeholder="e.g. 185" oninput="updateCardioLivePace()" />
               </div>
             </div>
 
             <div class="pace-preview-bar">
-              <span style="font-size:11px;font-weight:800;color:var(--text-secondary);">Calculated Pace</span>
-              <span id="cardioPacePreview" class="badge badge-emerald">Enter time &amp; distance</span>
+              <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Calculated Pace</span>
+              <span id="livePacePreviewValue" class="badge badge-emerald">Enter time &amp; distance</span>
             </div>
 
             <div class="field-group">
@@ -2757,35 +2786,39 @@ with check (true);`;
       document.getElementById('appMain').innerHTML = html;
     }
 
-    function toggleHistoryExpand(historyId) {
-      state.expandedHistory[historyId] = !state.expandedHistory[historyId];
+    function toggleHistoryExpand(workoutId) {
+      state.expandedHistory[workoutId] = !state.expandedHistory[workoutId];
       saveState();
       renderProgressTab();
     }
 
-    function deleteWorkoutHistory(historyId) {
-      const target = state.history.find((h) => h.id === historyId);
+    function deleteWorkoutLog(workoutId) {
       openConfirmModal({
-        title: 'Delete Workout Entry?',
-        message: `Are you sure you want to delete ${target ? target.dayTitle : 'this workout'}?`,
+        title: 'Delete Workout Log?',
+        message: 'Are you sure you want to permanently delete this completed workout?',
         confirmLabel: 'Delete Workout',
         onConfirm: () => {
-          state.history = state.history.filter((h) => h.id !== historyId);
-          delete state.expandedHistory[historyId];
+          state.history = state.history.filter((w) => w.id !== workoutId);
+          delete state.expandedHistory[workoutId];
           saveState();
           renderProgressTab();
-          triggerToast('Workout entry removed');
+          triggerToast('Deleted workout log');
         }
       });
     }
 
-    function changeCalendarMonth(delta) {
-      const base = state.calendarMonth && /^\d{4}-\d{2}$/.test(state.calendarMonth)
-        ? state.calendarMonth
-        : getLocalIsoDate().slice(0, 7);
-      const [y, m] = base.split('-').map(Number);
-      const next = new Date(y, m - 1 + delta, 1);
-      state.calendarMonth = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+    /* Monthly Calendar Helpers */
+    function getActiveCalendarMonth() {
+      if (state.calendarMonth && /^\d{4}-\d{2}$/.test(state.calendarMonth)) {
+        return state.calendarMonth;
+      }
+      return getLocalIsoDate().slice(0, 7);
+    }
+
+    function shiftCalendarMonth(deltaMonths) {
+      const [y, m] = getActiveCalendarMonth().split('-').map(Number);
+      const dt = new Date(y, m - 1 + deltaMonths, 1);
+      state.calendarMonth = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
       saveState();
       renderProgressTab();
     }
@@ -2806,13 +2839,14 @@ with check (true);`;
       renderProgressTab();
     }
 
-    function openLogPastSessionModal(prefillDate) {
-      const defaultDate = prefillDate || state.selectedCalendarDate || getYesterdayIsoDate();
+    /* Rebuilt Missed / Past Session Modal (Lifting or Cardio/Sauna) */
+    function openMissedWorkoutModal(prefillIsoDate) {
+      const defaultDate = prefillIsoDate || state.selectedCalendarDate || getYesterdayIsoDate();
       state.missedSessionDraft = {
         mode: 'lifting',
-        date: defaultDate,
-        templateId: 'custom',
-        duration: '45:00',
+        isoDate: defaultDate,
+        dayId: 'custom',
+        durationText: '42:00',
         notes: '',
         exercises: [
           { name: '', sets: 3, weight: 50, reps: 10 }
@@ -2821,145 +2855,130 @@ with check (true);`;
         cardioEnv: 'Inside',
         cardioDuration: '25:00',
         cardioDistance: '',
-        saunaTemp: '',
-        cardioNotes: ''
+        saunaTemp: '185'
       };
       renderMissedSessionModal();
     }
 
-    function syncMissedDraftFromInputs() {
-      const d = state.missedSessionDraft;
-      if (!d) return;
-      const dateEl = document.getElementById('missedSessionDate');
-      if (dateEl && dateEl.value) d.date = dateEl.value;
-
-      if (d.mode === 'lifting') {
-        const durEl = document.getElementById('missedLiftDuration');
-        const notesEl = document.getElementById('missedLiftNotes');
-        if (durEl) d.duration = durEl.value;
-        if (notesEl) d.notes = notesEl.value;
-        d.exercises.forEach((ex, idx) => {
-          const nEl = document.getElementById(`missed_ex_name_${idx}`);
-          const sEl = document.getElementById(`missed_ex_sets_${idx}`);
-          const wEl = document.getElementById(`missed_ex_weight_${idx}`);
-          const rEl = document.getElementById(`missed_ex_reps_${idx}`);
-          if (nEl) ex.name = nEl.value;
-          if (sEl) ex.sets = Math.max(1, parseInt(sEl.value, 10) || 1);
-          if (wEl) ex.weight = Math.max(0, parseFloat(wEl.value) || 0);
-          if (rEl) ex.reps = Math.max(1, parseInt(rEl.value, 10) || 1);
-        });
-      } else {
-        const typeEl = document.getElementById('missedCardioType');
-        const envEl = document.getElementById('missedCardioEnv');
-        const durEl = document.getElementById('missedCardioDuration');
-        const distEl = document.getElementById('missedCardioDistance');
-        const tempEl = document.getElementById('missedSaunaTemp');
-        const notesEl = document.getElementById('missedCardioNotes');
-        if (typeEl) d.cardioType = typeEl.value;
-        if (envEl) d.cardioEnv = envEl.value;
-        if (durEl) d.cardioDuration = durEl.value;
-        if (distEl) d.cardioDistance = distEl.value;
-        if (tempEl) d.saunaTemp = tempEl.value;
-        if (notesEl) d.cardioNotes = notesEl.value;
-      }
-    }
-
-    function setMissedSessionMode(mode) {
-      syncMissedDraftFromInputs();
-      if (state.missedSessionDraft) {
-        state.missedSessionDraft.mode = mode;
-        renderMissedSessionModal();
-      }
+    function setMissedDraftMode(mode) {
+      if (!state.missedSessionDraft) return;
+      state.missedSessionDraft.mode = mode;
+      renderMissedSessionModal();
     }
 
     function handleMissedTemplateSelect(templateId) {
-      syncMissedDraftFromInputs();
-      const d = state.missedSessionDraft;
-      if (!d) return;
-      d.templateId = templateId;
+      if (!state.missedSessionDraft) return;
+      state.missedSessionDraft.dayId = templateId;
       if (templateId === 'custom') {
-        d.exercises = [{ name: '', sets: 3, weight: 50, reps: 10 }];
+        state.missedSessionDraft.exercises = [{ name: '', sets: 3, weight: 50, reps: 10 }];
       } else {
-        const tpl = getAllAvailableDayTemplates().find((t) => t.id === templateId);
-        if (tpl) {
-          d.exercises = tpl.exercises.map((ex) => {
-            const target = state.targets[ex.id];
-            return {
-              name: getExerciseName(ex),
-              sets: ex.defaultSets,
-              weight: target ? target.weight : ex.defaultWeight,
-              reps: target ? target.reps : ex.defaultReps
-            };
-          });
-        }
+        const day = getEffectiveDay(templateId);
+        state.missedSessionDraft.exercises = day.exercises.map((ex) => ({
+          name: getExerciseName(ex),
+          swappedFrom: getExerciseName(ex) !== ex.name ? ex.name : '',
+          sets: ex.defaultSets,
+          weight: (state.targets[ex.id] && state.targets[ex.id].weight) || ex.defaultWeight,
+          reps: ex.defaultReps
+        }));
       }
       renderMissedSessionModal();
     }
 
+    function updateMissedExField(idx, field, val) {
+      if (!state.missedSessionDraft || !state.missedSessionDraft.exercises[idx]) return;
+      if (field === 'name') {
+        state.missedSessionDraft.exercises[idx].name = val;
+      } else {
+        state.missedSessionDraft.exercises[idx][field] = Math.max(0, parseFloat(val) || 0);
+      }
+    }
+
     function addMissedExerciseRow() {
-      syncMissedDraftFromInputs();
       if (!state.missedSessionDraft) return;
-      state.missedSessionDraft.exercises.push({ name: '', sets: 3, weight: 50, reps: 10 });
+      state.missedSessionDraft.exercises.push({ name: '', sets: 3, weight: 40, reps: 10 });
       renderMissedSessionModal();
     }
 
     function removeMissedExerciseRow(idx) {
-      syncMissedDraftFromInputs();
-      const d = state.missedSessionDraft;
-      if (!d) return;
-      if (d.exercises.length <= 1) {
-        triggerToast('Keep at least 1 exercise row.');
-        return;
-      }
-      const exName = (d.exercises[idx] && d.exercises[idx].name) || `Exercise ${idx + 1}`;
+      if (!state.missedSessionDraft) return;
+      if (state.missedSessionDraft.exercises.length <= 1) return;
       openConfirmModal({
         title: 'Remove Exercise?',
-        message: `Are you sure you want to remove "${exName}" from this session?`,
+        message: 'Remove this exercise row from your past session?',
         confirmLabel: 'Remove',
         onConfirm: () => {
-          d.exercises.splice(idx, 1);
+          state.missedSessionDraft.exercises.splice(idx, 1);
           renderMissedSessionModal();
         }
       });
     }
 
-    function renderMissedSessionModal() {
-      const d = state.missedSessionDraft;
-      if (!d) return;
+    function updateMissedCardioPacePreview() {
+      const typeEl = document.getElementById('missedCardioType');
+      const durEl = document.getElementById('missedCardioDur');
+      const distEl = document.getElementById('missedCardioDist');
+      const tempEl = document.getElementById('missedSaunaTemp');
+      const previewEl = document.getElementById('missedLivePaceVal');
+      const distWrap = document.getElementById('missedDistGroup');
+      const tempWrap = document.getElementById('missedTempGroup');
+      if (!typeEl) return;
 
-      const templateOptions = [
-        `<option value="custom" ${d.templateId === 'custom' ? 'selected' : ''}>Custom / Blank Lift Log</option>`,
-        ...getAllAvailableDayTemplates().map((tpl) => `
-          <option value="${tpl.id}" ${d.templateId === tpl.id ? 'selected' : ''}>${escapeHtml(tpl.shortName)}: ${escapeHtml(tpl.title)}</option>
-        `)
-      ].join('');
+      const isSauna = typeEl.value === 'Sauna';
+      if (distWrap) distWrap.style.display = isSauna ? 'none' : 'flex';
+      if (tempWrap) tempWrap.style.display = isSauna ? 'flex' : 'none';
+
+      if (previewEl) {
+        const durSec = parseDurationToSeconds(durEl ? durEl.value : '');
+        const distVal = distEl ? distEl.value : '';
+        const tempVal = tempEl ? tempEl.value.trim() : '';
+        previewEl.textContent = computePaceDisplay(typeEl.value, durSec, distVal, tempVal);
+      }
+    }
+
+    function renderMissedSessionModal() {
+      const draft = state.missedSessionDraft;
+      if (!draft) return;
+
+      const modeToggleHtml = `
+        <div class="segment-toggle">
+          <button type="button" class="segment-btn ${draft.mode === 'lifting' ? 'active' : ''}" onclick="setMissedDraftMode('lifting')">Lifting</button>
+          <button type="button" class="segment-btn ${draft.mode === 'cardio' ? 'active' : ''}" onclick="setMissedDraftMode('cardio')">Cardio / Sauna</button>
+        </div>
+      `;
 
       let bodyHtml = '';
-      if (d.mode === 'lifting') {
-        const exRowsHtml = d.exercises.map((ex, idx) => `
+      if (draft.mode === 'lifting') {
+        const dayOptions = PROGRAM_DAYS.map((d) => {
+          const eff = getEffectiveDay(d.id);
+          return `<option value="${d.id}" ${draft.dayId === d.id ? 'selected' : ''}>${escapeHtml(eff.shortName)}: ${escapeHtml(eff.title)}</option>`;
+        }).join('');
+
+        const exRowsHtml = draft.exercises.map((ex, idx) => `
           <div style="background:var(--bg-card-inner);border:1px solid var(--border-subtle);border-radius:12px;padding:10px;margin-bottom:8px;">
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
               <input
-                id="missed_ex_name_${idx}"
                 class="text-input"
-                style="padding:8px 10px;"
-                placeholder="Exercise name (e.g. Incline Dumbbell Press)"
+                type="text"
                 value="${escapeHtml(ex.name)}"
+                placeholder="Exercise name (e.g. Incline Dumbbell Press)"
+                oninput="updateMissedExField(${idx}, 'name', this.value)"
               />
-              <button type="button" class="remove-set-btn" onclick="removeMissedExerciseRow(${idx})" title="Remove exercise">&#10005;</button>
+              ${draft.exercises.length > 1
+                ? `<button type="button" class="remove-set-btn" onclick="removeMissedExerciseRow(${idx})" title="Remove exercise">&#10005;</button>`
+                : ''}
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+            <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;">
               <div>
-                <div class="field-label" style="font-size:10px;">Sets</div>
-                <input id="missed_ex_sets_${idx}" class="num-input" style="max-width:100%;" type="number" min="1" max="10" value="${ex.sets}" />
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">SETS</div>
+                <input class="num-input" style="max-width:100%;" type="number" inputmode="numeric" value="${ex.sets}" oninput="updateMissedExField(${idx}, 'sets', this.value)" />
               </div>
               <div>
-                <div class="field-label" style="font-size:10px;">Weight</div>
-                <input id="missed_ex_weight_${idx}" class="num-input" style="max-width:100%;" type="number" step="any" min="0" value="${ex.weight}" />
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">WEIGHT</div>
+                <input class="num-input" style="max-width:100%;" type="number" step="any" inputmode="decimal" value="${ex.weight}" oninput="updateMissedExField(${idx}, 'weight', this.value)" />
               </div>
               <div>
-                <div class="field-label" style="font-size:10px;">Reps</div>
-                <input id="missed_ex_reps_${idx}" class="num-input" style="max-width:100%;" type="number" min="1" max="100" value="${ex.reps}" />
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">REPS</div>
+                <input class="num-input" style="max-width:100%;" type="number" inputmode="numeric" value="${ex.reps}" oninput="updateMissedExField(${idx}, 'reps', this.value)" />
               </div>
             </div>
           </div>
@@ -2968,91 +2987,80 @@ with check (true);`;
         bodyHtml = `
           <div class="grid-2">
             <div class="field-group">
-              <label class="field-label" for="missedTemplateSelect">Routine Template</label>
-              <select id="missedTemplateSelect" class="select-input" onchange="handleMissedTemplateSelect(this.value)">
-                ${templateOptions}
+              <label class="field-label" for="missedDaySelect">Routine Template</label>
+              <select id="missedDaySelect" class="select-input" onchange="handleMissedTemplateSelect(this.value)">
+                <option value="custom" ${draft.dayId === 'custom' ? 'selected' : ''}>Custom / Blank Lift</option>
+                ${dayOptions}
               </select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="missedLiftDuration">Duration (MM:SS)</label>
-              <input id="missedLiftDuration" class="text-input" type="text" value="${escapeHtml(d.duration)}" placeholder="e.g. 42:00" />
+              <label class="field-label" for="missedDuration">Duration (MM:SS)</label>
+              <input id="missedDuration" class="text-input" type="text" value="${escapeHtml(draft.durationText)}" placeholder="42:00" oninput="state.missedSessionDraft.durationText = this.value" />
             </div>
           </div>
 
-          <div class="field-label" style="margin-top:4px;">Exercises Completed</div>
-          ${exRowsHtml}
-
-          <button type="button" class="btn-secondary btn-block" style="margin-bottom:10px;" onclick="addMissedExerciseRow()">
-            + Add Exercise
-          </button>
-
           <div class="field-group">
-            <label class="field-label" for="missedLiftNotes">Session Notes (Optional)</label>
-            <textarea id="missedLiftNotes" class="textarea-input" rows="2" placeholder="How did the session feel?">${escapeHtml(d.notes)}</textarea>
+            <label class="field-label">Exercises Completed</label>
+            ${exRowsHtml}
+            <button type="button" class="btn-secondary btn-block" onclick="addMissedExerciseRow()">+ Add Exercise</button>
           </div>
 
-          <button type="button" class="btn-primary btn-block" onclick="saveMissedSession()">
-            + Save Lifting Session
-          </button>
+          <div class="field-group">
+            <label class="field-label" for="missedNotes">Session Notes (Optional)</label>
+            <textarea id="missedNotes" class="textarea-input" rows="2" placeholder="How did the session feel?" oninput="state.missedSessionDraft.notes = this.value">${escapeHtml(draft.notes)}</textarea>
+          </div>
+
+          <button type="button" class="btn-primary btn-block" onclick="saveMissedSession()">+ Save Lifting Session</button>
         `;
       } else {
-        const isSauna = d.cardioType === 'Sauna';
-        const paceText = isSauna
-          ? (d.saunaTemp ? `${d.saunaTemp}°F Sauna` : 'Heat Recovery')
-          : (computePaceDisplay(d.cardioType, parseDurationToSeconds(d.cardioDuration), d.cardioDistance, d.saunaTemp) || 'Enter time & distance');
-
         bodyHtml = `
           <div class="grid-2">
             <div class="field-group">
               <label class="field-label" for="missedCardioType">Activity</label>
-              <select id="missedCardioType" class="select-input" onchange="syncMissedDraftFromInputs(); renderMissedSessionModal();">
-                <option value="Running" ${d.cardioType === 'Running' ? 'selected' : ''}>Running</option>
-                <option value="Treadmill Walk" ${d.cardioType === 'Treadmill Walk' ? 'selected' : ''}>Treadmill Walk</option>
-                <option value="Biking" ${d.cardioType === 'Biking' ? 'selected' : ''}>Biking</option>
-                <option value="Row Indoor" ${d.cardioType === 'Row Indoor' ? 'selected' : ''}>Row Indoor</option>
-                <option value="Stair Stepper" ${d.cardioType === 'Stair Stepper' ? 'selected' : ''}>Stair Stepper</option>
-                <option value="Sauna" ${d.cardioType === 'Sauna' ? 'selected' : ''}>Sauna</option>
+              <select id="missedCardioType" class="select-input" onchange="updateMissedCardioPacePreview()">
+                <option value="Running">Running</option>
+                <option value="Treadmill Walk">Treadmill Walk</option>
+                <option value="Biking">Biking</option>
+                <option value="Row Indoor">Row Indoor</option>
+                <option value="Stair Stepper">Stair Stepper</option>
+                <option value="Sauna">Sauna</option>
               </select>
             </div>
             <div class="field-group">
               <label class="field-label" for="missedCardioEnv">Setting</label>
               <select id="missedCardioEnv" class="select-input">
-                <option value="Inside" ${d.cardioEnv === 'Inside' ? 'selected' : ''}>Inside</option>
-                <option value="Outside" ${d.cardioEnv === 'Outside' ? 'selected' : ''}>Outside</option>
+                <option value="Inside" selected>Inside</option>
+                <option value="Outside">Outside</option>
               </select>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="field-group">
-              <label class="field-label" for="missedCardioDuration">Duration (MM:SS)</label>
-              <input id="missedCardioDuration" class="text-input" type="text" value="${escapeHtml(d.cardioDuration)}" placeholder="e.g. 25:00" oninput="updateCardioPacePreview('missedCardio')" />
+              <label class="field-label" for="missedCardioDur">Duration (MM:SS)</label>
+              <input id="missedCardioDur" class="text-input" type="text" value="${escapeHtml(draft.cardioDuration)}" placeholder="25:00" oninput="updateMissedCardioPacePreview()" />
             </div>
-            ${isSauna
-              ? `<div class="field-group">
-                   <label class="field-label" for="missedSaunaTemp">Sauna Temp (°F)</label>
-                   <input id="missedSaunaTemp" class="text-input" type="number" inputmode="numeric" value="${escapeHtml(d.saunaTemp)}" placeholder="e.g. 185" oninput="updateCardioPacePreview('missedCardio')" />
-                 </div>`
-              : `<div class="field-group">
-                   <label class="field-label" for="missedCardioDistance">Distance</label>
-                   <input id="missedCardioDistance" class="text-input" type="number" step="any" inputmode="decimal" value="${escapeHtml(d.cardioDistance)}" placeholder="e.g. 2.0 mi / m" oninput="updateCardioPacePreview('missedCardio')" />
-                 </div>`
-            }
+            <div id="missedDistGroup" class="field-group">
+              <label class="field-label" for="missedCardioDist">Distance</label>
+              <input id="missedCardioDist" class="text-input" type="number" step="any" inputmode="decimal" placeholder="mi / m / floors" oninput="updateMissedCardioPacePreview()" />
+            </div>
+            <div id="missedTempGroup" class="field-group" style="display:none;">
+              <label class="field-label" for="missedSaunaTemp">Sauna Temp (°F)</label>
+              <input id="missedSaunaTemp" class="text-input" type="number" inputmode="numeric" value="185" oninput="updateMissedCardioPacePreview()" />
+            </div>
           </div>
 
           <div class="pace-preview-bar">
-            <span style="font-size:11px;font-weight:800;color:var(--text-secondary);">Calculated Pace</span>
-            <span id="missedCardioPacePreview" class="badge badge-sky">${escapeHtml(paceText)}</span>
+            <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Calculated Pace</span>
+            <span id="missedLivePaceVal" class="badge badge-emerald">Enter time &amp; distance</span>
           </div>
 
           <div class="field-group">
-            <label class="field-label" for="missedCardioNotes">Session Notes (Optional)</label>
-            <input id="missedCardioNotes" class="text-input" type="text" value="${escapeHtml(d.cardioNotes)}" placeholder="How did breathing, legs, or heat feel?" />
+            <label class="field-label" for="missedNotes">Session Notes (Optional)</label>
+            <textarea id="missedNotes" class="textarea-input" rows="2" placeholder="How did breathing, legs, or heat feel?">${escapeHtml(draft.notes)}</textarea>
           </div>
 
-          <button type="button" class="btn-primary btn-block" onclick="saveMissedSession()">
-            + Save ${isSauna ? 'Sauna' : 'Cardio'} Session
-          </button>
+          <button type="button" class="btn-primary btn-block" onclick="saveMissedSession()">+ Save Cardio / Sauna Session</button>
         `;
       }
 
@@ -3062,14 +3070,11 @@ with check (true);`;
           <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
 
-        <div class="segment-toggle">
-          <button type="button" class="segment-btn ${d.mode === 'lifting' ? 'active' : ''}" onclick="setMissedSessionMode('lifting')">&#127947; Lifting</button>
-          <button type="button" class="segment-btn ${d.mode === 'cardio' ? 'active' : ''}" onclick="setMissedSessionMode('cardio')">&#127939; Cardio / Sauna</button>
-        </div>
+        ${modeToggleHtml}
 
         <div class="field-group">
-          <label class="field-label" for="missedSessionDate">Session Date</label>
-          <input id="missedSessionDate" class="text-input" type="date" value="${escapeHtml(d.date)}" />
+          <label class="field-label" for="missedDateInput">Session Date</label>
+          <input id="missedDateInput" class="text-input" type="date" value="${escapeHtml(draft.isoDate)}" onchange="state.missedSessionDraft.isoDate = this.value" />
         </div>
 
         ${bodyHtml}
@@ -3077,202 +3082,219 @@ with check (true);`;
     }
 
     function saveMissedSession() {
-      syncMissedDraftFromInputs();
-      const d = state.missedSessionDraft;
-      if (!d) return;
+      const draft = state.missedSessionDraft;
+      if (!draft) return;
+      const dateInput = document.getElementById('missedDateInput');
+      const isoDate = (dateInput && dateInput.value) ? dateInput.value : (draft.isoDate || getYesterdayIsoDate());
+      const stamp = formatDateTimeStamp(isoDate);
 
-      const isoDate = d.date || getYesterdayIsoDate();
-      const formattedDate = formatIsoDateLabel(isoDate);
-      const stampedAt = formatDateTimeStamp(isoDate);
-
-      if (d.mode === 'lifting') {
-        const validExercises = d.exercises.filter((ex) => String(ex.name || '').trim().length > 0);
+      if (draft.mode === 'lifting') {
+        const validExercises = (draft.exercises || []).filter((e) => String(e.name || '').trim().length > 0);
         if (validExercises.length === 0) {
           triggerToast('Enter at least one exercise name.');
           return;
         }
 
-        const durationSec = parseDurationToSeconds(d.duration) || 2400;
+        const durSec = parseDurationToSeconds(draft.durationText || '40:00');
         let totalSets = 0;
         let totalVolume = 0;
-
         const completedEx = validExercises.map((ex, idx) => {
+          const setsCount = Math.max(1, Math.min(12, Math.round(Number(ex.sets) || 3)));
+          const weightVal = Math.max(0, Number(ex.weight) || 0);
+          const repsVal = Math.max(1, Math.round(Number(ex.reps) || 10));
           const setsArr = [];
-          for (let s = 1; s <= ex.sets; s++) {
-            setsArr.push({ setNum: s, weight: ex.weight, reps: ex.reps });
+          for (let s = 1; s <= setsCount; s++) {
+            setsArr.push({ setNum: s, weight: weightVal, reps: repsVal });
           }
-          const exVol = ex.sets * ex.weight * ex.reps;
-          totalSets += ex.sets;
+          const exVol = setsCount * weightVal * repsVal;
+          totalSets += setsCount;
           totalVolume += exVol;
           return {
             id: `past_ex_${Date.now()}_${idx}`,
-            name: ex.name.trim(),
-            originalName: ex.name.trim(),
-            isSwapped: false,
-            swapType: null,
+            name: String(ex.name).trim(),
+            swappedFrom: ex.swappedFrom || '',
             effort: 3,
             volume: exVol,
             sets: setsArr
           };
         });
 
-        const tpl = getAllAvailableDayTemplates().find((t) => t.id === d.templateId);
-        const dayTitle = tpl ? `${tpl.shortName}: ${tpl.title}` : 'Custom Lift Session';
+        let dayTitle = 'Custom Lifting Session';
+        if (draft.dayId && draft.dayId !== 'custom') {
+          const day = getEffectiveDay(draft.dayId);
+          dayTitle = `${day.shortName}: ${day.title}`;
+        }
 
         state.history.unshift({
           id: `h_${Date.now()}`,
           isoDate,
-          date: formattedDate,
-          completedAt: stampedAt,
-          dayId: tpl ? tpl.id : 'custom',
+          date: stamp,
+          dayId: draft.dayId || 'custom',
           dayTitle,
-          isDaySwapped: false,
-          durationFormatted: formatStopwatch(durationSec),
-          durationSeconds: durationSec,
+          durationFormatted: formatStopwatch(durSec),
+          durationSeconds: durSec,
           totalSets,
           totalVolume,
-          sessionNote: (d.notes || '').trim(),
+          sessionNote: String(draft.notes || '').trim(),
           exercises: completedEx
         });
 
-        state.calendarMonth = isoDate.slice(0, 7);
-        state.selectedCalendarDate = isoDate;
-        state.missedSessionDraft = null;
+        state.history.sort((a, b) => resolveItemIsoDate(b).localeCompare(resolveItemIsoDate(a)));
         saveState();
         closeModal();
         renderProgressTab();
-        triggerToast(`Logged lifting session for ${formattedDate}`);
+        triggerToast(`Logged lifting on ${formatIsoDateLabel(isoDate)}`);
       } else {
-        const durSec = parseDurationToSeconds(d.cardioDuration);
+        const type = document.getElementById('missedCardioType').value;
+        const env = document.getElementById('missedCardioEnv').value;
+        const rawDur = document.getElementById('missedCardioDur').value;
+        const durSec = parseDurationToSeconds(rawDur);
+        const distVal = parseFloat(document.getElementById('missedCardioDist').value) || 0;
+        const tempVal = document.getElementById('missedSaunaTemp') ? document.getElementById('missedSaunaTemp').value.trim() : '';
+        const notesVal = document.getElementById('missedNotes') ? document.getElementById('missedNotes').value.trim() : '';
+
         if (durSec <= 0) {
           triggerToast('Enter duration like 25:00');
           return;
         }
-        const type = d.cardioType;
-        const isSauna = type === 'Sauna';
-        const dist = isSauna ? 0 : (parseFloat(d.cardioDistance) || 0);
+
         const unit = type === 'Row Indoor' ? 'm' : (type === 'Stair Stepper' ? 'floors' : 'mi');
-        const paceDisplay = computePaceDisplay(type, durSec, dist, d.saunaTemp) || 'Logged';
+        const durationFormatted = formatDurationMMSS(durSec);
+        const computedPace = computePaceDisplay(type, durSec, distVal, tempVal);
+        const paceDisplay = computedPace === 'Enter time & distance' ? 'Logged' : computedPace;
 
         state.cardioLogs.unshift({
           id: `c_${Date.now()}`,
           isoDate,
-          date: formattedDate,
-          completedAt: stampedAt,
+          date: stamp,
           type,
-          environment: isSauna ? 'Inside' : d.cardioEnv,
+          environment: type === 'Sauna' ? 'Inside' : env,
           durationSeconds: durSec,
-          durationFormatted: formatDurationMMSS(durSec),
-          distance: dist,
+          durationFormatted,
+          distance: type === 'Sauna' ? 0 : distVal,
           unit,
-          saunaTemp: d.saunaTemp || '',
+          saunaTemp: tempVal,
           paceDisplay,
-          notes: (d.cardioNotes || '').trim()
+          notes: notesVal
         });
 
-        state.calendarMonth = isoDate.slice(0, 7);
-        state.selectedCalendarDate = isoDate;
-        state.missedSessionDraft = null;
+        state.cardioLogs.sort((a, b) => resolveItemIsoDate(b).localeCompare(resolveItemIsoDate(a)));
         saveState();
         closeModal();
         renderProgressTab();
-        triggerToast(`Logged ${type} for ${formattedDate}`);
+        triggerToast(`Logged ${type} on ${formatIsoDateLabel(isoDate)}`);
       }
     }
 
-    function buildActivityMapByIsoDate() {
-      const map = {};
+    function renderMonthlyCalendarHtml() {
+      const monthStr = getActiveCalendarMonth();
+      const [year, month] = monthStr.split('-').map(Number);
+      const firstDayDt = new Date(year, month - 1, 1);
+      const monthTitle = firstDayDt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const startWeekday = firstDayDt.getDay();
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const todayIso = getLocalIsoDate();
+
+      const activityByDate = {};
       state.history.forEach((w) => {
-        const iso = resolveItemIsoDate(w);
-        if (!iso) return;
-        if (!map[iso]) map[iso] = { lift: 0, cardio: 0, sauna: 0 };
-        map[iso].lift += 1;
+        const dKey = resolveItemIsoDate(w);
+        if (!dKey) return;
+        if (!activityByDate[dKey]) activityByDate[dKey] = { lift: false, cardio: false, sauna: false };
+        activityByDate[dKey].lift = true;
       });
       state.cardioLogs.forEach((c) => {
-        const iso = resolveItemIsoDate(c);
-        if (!iso) return;
-        if (!map[iso]) map[iso] = { lift: 0, cardio: 0, sauna: 0 };
-        if (c.type === 'Sauna') map[iso].sauna += 1;
-        else map[iso].cardio += 1;
+        const dKey = resolveItemIsoDate(c);
+        if (!dKey) return;
+        if (!activityByDate[dKey]) activityByDate[dKey] = { lift: false, cardio: false, sauna: false };
+        if (c.type === 'Sauna') activityByDate[dKey].sauna = true;
+        else activityByDate[dKey].cardio = true;
       });
-      return map;
+
+      const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        .map((wd) => `<div class="calendar-weekday">${wd}</div>`)
+        .join('');
+
+      let cellsHtml = '';
+      for (let i = 0; i < startWeekday; i++) {
+        cellsHtml += `<div class="cal-day-cell empty"></div>`;
+      }
+
+      for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+        const iso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        const act = activityByDate[iso];
+        const hasAny = act && (act.lift || act.cardio || act.sauna);
+        const isToday = iso === todayIso;
+        const isSelected = state.selectedCalendarDate === iso;
+
+        const dotsHtml = hasAny
+          ? `
+            ${act.lift ? '<span class="cal-dot lift"></span>' : ''}
+            ${act.cardio ? '<span class="cal-dot cardio"></span>' : ''}
+            ${act.sauna ? '<span class="cal-dot sauna"></span>' : ''}
+          `
+          : '';
+
+        cellsHtml += `
+          <button
+            type="button"
+            class="cal-day-cell ${hasAny ? 'has-activity' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}"
+            onclick="selectCalendarDate('${iso}')"
+            aria-label="${iso}"
+          >
+            <span class="cal-day-num">${dayNum}</span>
+            <span class="cal-dots-row">${dotsHtml}</span>
+          </button>
+        `;
+      }
+
+      return `
+        <div class="card">
+          <div class="calendar-header">
+            <button type="button" class="icon-btn" onclick="shiftCalendarMonth(-1)" aria-label="Previous month">&#8249;</button>
+            <span class="calendar-month-label">${escapeHtml(monthTitle)}</span>
+            <button type="button" class="icon-btn" onclick="shiftCalendarMonth(1)" aria-label="Next month">&#8250;</button>
+          </div>
+          <div class="calendar-weekdays">${weekdayLabels}</div>
+          <div class="calendar-grid">${cellsHtml}</div>
+          <div class="calendar-legend">
+            <span class="legend-item"><span class="cal-dot lift"></span>Lifted</span>
+            <span class="legend-item"><span class="cal-dot cardio"></span>Cardio</span>
+            <span class="legend-item"><span class="cal-dot sauna"></span>Sauna</span>
+          </div>
+        </div>
+      `;
     }
 
     function renderProgressTab() {
       const totalSessions = state.history.length;
       const totalVolumeAll = state.history.reduce((sum, w) => sum + (Number(w.totalVolume) || 0), 0);
+      const selectedDate = state.selectedCalendarDate;
 
-      const todayIso = getLocalIsoDate();
-      const activeMonth = state.calendarMonth && /^\d{4}-\d{2}$/.test(state.calendarMonth)
-        ? state.calendarMonth
-        : todayIso.slice(0, 7);
-      const [calYear, calMonthNum] = activeMonth.split('-').map(Number);
-      const monthStart = new Date(calYear, calMonthNum - 1, 1);
-      const monthTitle = monthStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-      const firstWeekday = monthStart.getDay();
-      const daysInMonth = new Date(calYear, calMonthNum, 0).getDate();
-      const activityByDate = buildActivityMapByIsoDate();
-
-      const cells = [];
-      for (let i = 0; i < firstWeekday; i++) {
-        cells.push('<div class="cal-day-cell empty"></div>');
-      }
-      for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
-        const iso = `${calYear}-${String(calMonthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-        const act = activityByDate[iso] || { lift: 0, cardio: 0, sauna: 0 };
-        const hasAny = act.lift > 0 || act.cardio > 0 || act.sauna > 0;
-        const isSelected = state.selectedCalendarDate === iso;
-        const isToday = iso === todayIso;
-
-        const dots = [];
-        if (act.lift > 0) dots.push('<span class="cal-dot lift" title="Lifted"></span>');
-        if (act.cardio > 0) dots.push('<span class="cal-dot cardio" title="Cardio"></span>');
-        if (act.sauna > 0) dots.push('<span class="cal-dot sauna" title="Sauna"></span>');
-
-        cells.push(`
-          <button
-            type="button"
-            class="cal-day-cell ${hasAny ? 'has-activity' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}"
-            onclick="selectCalendarDate('${iso}')"
-          >
-            <span class="cal-day-num">${dayNum}</span>
-            <span class="cal-dots-row">${dots.join('')}</span>
-          </button>
-        `);
-      }
-
-      // Unified chronological feed of Lifting + Cardio + Sauna
-      const unifiedFeed = [
-        ...state.history.map((w) => ({
-          kind: 'lift',
-          isoDate: resolveItemIsoDate(w),
-          sortKey: Number(String(w.id || '').replace(/\D/g, '')) || 0,
-          data: w
-        })),
-        ...state.cardioLogs.map((c) => ({
-          kind: c.type === 'Sauna' ? 'sauna' : 'cardio',
-          isoDate: resolveItemIsoDate(c),
-          sortKey: Number(String(c.id || '').replace(/\D/g, '')) || 0,
-          data: c
-        }))
-      ].sort((a, b) => {
-        if (a.isoDate && b.isoDate && a.isoDate !== b.isoDate) {
-          return b.isoDate.localeCompare(a.isoDate);
+      const unifiedEntries = [];
+      state.history.forEach((w) => {
+        const iso = resolveItemIsoDate(w);
+        if (!selectedDate || iso === selectedDate) {
+          unifiedEntries.push({ kind: 'lift', iso, sortKey: `${iso}_${w.id}`, data: w });
         }
-        return b.sortKey - a.sortKey;
+      });
+      state.cardioLogs.forEach((c) => {
+        const iso = resolveItemIsoDate(c);
+        if (!selectedDate || iso === selectedDate) {
+          unifiedEntries.push({ kind: 'cardio', iso, sortKey: `${iso}_${c.id}`, data: c });
+        }
       });
 
-      const filteredFeed = state.selectedCalendarDate
-        ? unifiedFeed.filter((entry) => entry.isoDate === state.selectedCalendarDate)
-        : unifiedFeed;
+      unifiedEntries.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
 
-      const filterBarHtml = state.selectedCalendarDate
+      const filterBarHtml = selectedDate
         ? `
-          <div class="card" style="padding:10px 12px;border-color:rgba(16,185,129,0.4);background:rgba(16,185,129,0.08);">
+          <div class="card" style="padding:10px 12px;border-color:rgba(16,185,129,0.45);background:rgba(16,185,129,0.08);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:800;color:#6ee7b7;">Showing ${escapeHtml(formatIsoDateLabel(state.selectedCalendarDate))}</span>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="btn-primary btn-compact" onclick="openLogPastSessionModal('${state.selectedCalendarDate}')">+ Log on Date</button>
+              <div style="font-size:12px;font-weight:800;color:#fff;">
+                Showing ${escapeHtml(formatIsoDateLabel(selectedDate))} (${unifiedEntries.length} ${unifiedEntries.length === 1 ? 'session' : 'sessions'})
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-primary btn-compact" onclick="openMissedWorkoutModal('${selectedDate}')">+ Log on Date</button>
                 <button type="button" class="btn-secondary btn-compact" onclick="clearCalendarSelection()">Show All</button>
               </div>
             </div>
@@ -3280,77 +3302,76 @@ with check (true);`;
         `
         : '';
 
-      const feedHtml = filteredFeed.length === 0
-        ? `<div class="card"><p class="card-subtitle">${state.selectedCalendarDate ? 'No activity logged on this date yet.' : 'No activity logged yet. Complete a workout or log a cardio/sauna session to see your history here.'}</p></div>`
-        : filteredFeed.map((entry) => {
+      const feedHtml = unifiedEntries.length === 0
+        ? `<div class="card"><p class="card-subtitle">${selectedDate ? `No activity logged on ${escapeHtml(formatIsoDateLabel(selectedDate))}. Tap "+ Log on Date" above to add a session.` : 'No workouts, cardio, or sauna sessions logged yet.'}</p></div>`
+        : unifiedEntries.map((entry) => {
             if (entry.kind === 'lift') {
               const w = entry.data;
-              const isExpanded = Boolean(state.expandedHistory && state.expandedHistory[w.id]);
-              const stampLabel = w.completedAt || w.date;
-              const exDetailsHtml = (w.exercises || []).map((e) => {
-                const setsDetail = (e.sets || [])
-                  .map((s) => `${s.weight}×${s.reps}`)
-                  .join(', ');
-                const swapLine = e.isSwapped
-                  ? `<div style="font-size:11px;color:#c7d2fe;margin-top:2px;">&#8644; ${escapeHtml(e.swapType || 'Swapped')} from ${escapeHtml(e.originalName || 'default')}</div>`
-                  : '';
+              const isExpanded = Boolean(state.expandedHistory[w.id]);
+              const exSummary = (w.exercises || [])
+                .map((e) => `${escapeHtml(e.name)} (${e.sets.length} sets, Effort ${e.effort}/5)`)
+                .join(' • ');
+
+              const detailedSetsHtml = (w.exercises || []).map((e) => {
+                const setListStr = (e.sets || [])
+                  .map((s, idx) => `Set ${s.setNum || idx + 1}: ${s.weight} lbs x ${s.reps}`)
+                  .join('  •  ');
                 return `
-                  <div style="padding:7px 0;border-bottom:1px solid var(--border-subtle);">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                      <span style="font-size:12px;font-weight:800;color:#fff;">${escapeHtml(e.name)}</span>
-                      <span class="badge badge-indigo">Effort ${e.effort}/5</span>
+                  <div style="margin-bottom:8px;">
+                    <div style="font-size:12px;font-weight:800;color:#fff;">
+                      ${escapeHtml(e.name)} <span style="color:var(--emerald);font-weight:700;">(Effort ${e.effort}/5)</span>
                     </div>
-                    ${swapLine}
-                    <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">${escapeHtml(setsDetail)} (${Number(e.volume || 0).toLocaleString()} lbs)</div>
+                    ${e.swappedFrom ? `<div style="font-size:11px;color:#c7d2fe;margin-top:1px;">&#8644; Swapped from ${escapeHtml(e.swappedFrom)}</div>` : ''}
+                    <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(setListStr)}</div>
                   </div>
                 `;
               }).join('');
 
               return `
                 <div class="card">
-                  <div class="card-header-row" style="cursor:pointer;" onclick="toggleHistoryExpand('${w.id}')">
-                    <div style="min-width:0;flex:1;">
-                      <h3 class="card-title">&#127947; ${escapeHtml(w.dayTitle)}</h3>
-                      <p class="card-subtitle">${escapeHtml(stampLabel)} • Time: ${escapeHtml(w.durationFormatted || '0:00')} • ${isExpanded ? 'Hide Details ▲' : 'Tap for Details ▼'}</p>
+                  <div class="card-header-row">
+                    <div onclick="toggleHistoryExpand('${w.id}')" style="cursor:pointer;flex:1;min-width:0;">
+                      <h3 class="card-title">${escapeHtml(w.dayTitle)}</h3>
+                      <p class="card-subtitle">${escapeHtml(w.date)} • Time: ${escapeHtml(w.durationFormatted || 'Un-timed')} • ${w.totalSets} sets</p>
                     </div>
-                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
-                      <button type="button" class="delete-row-btn" onclick="deleteWorkoutHistory('${w.id}')" title="Delete workout entry">Delete</button>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                      <span class="badge badge-emerald" onclick="toggleHistoryExpand('${w.id}')" style="cursor:pointer;">${Number(w.totalVolume || 0).toLocaleString()} lbs</span>
+                      <button type="button" class="delete-row-btn" onclick="deleteWorkoutLog('${w.id}')" title="Delete workout">Delete</button>
                     </div>
+                  </div>
+                  <p class="card-subtitle" style="margin-top:8px;cursor:pointer;" onclick="toggleHistoryExpand('${w.id}')">${exSummary}</p>
+                  <div style="margin-top:6px;">
+                    <button type="button" class="btn-secondary btn-compact" onclick="toggleHistoryExpand('${w.id}')">
+                      ${isExpanded ? '&#9650; Hide Details' : '&#9660; View Sets & Notes'}
+                    </button>
                   </div>
                   ${isExpanded ? `
                     <div class="history-detail-panel">
-                      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                        <span class="badge badge-emerald">${Number(w.totalVolume || 0).toLocaleString()} lbs volume</span>
-                        <span class="badge badge-amber">${w.totalSets} sets</span>
-                      </div>
-                      ${exDetailsHtml}
+                      ${detailedSetsHtml}
                       ${w.sessionNote ? `<div class="cue-box"><strong>Session Note:</strong> ${escapeHtml(w.sessionNote)}</div>` : ''}
                     </div>
                   ` : ''}
                 </div>
               `;
-            }
-
-            const c = entry.data;
-            const stampLabel = c.completedAt || c.date;
-            const icon = c.type === 'Sauna' ? '&#128293;' : '&#127939;';
-            const badgeClass = c.type === 'Sauna' ? 'badge-amber' : 'badge-sky';
-
-            return `
-              <div class="card">
-                <div class="card-header-row">
-                  <div style="min-width:0;flex:1;">
-                    <h3 class="card-title">${icon} ${escapeHtml(c.type)}</h3>
-                    <p class="card-subtitle">${escapeHtml(stampLabel)} • ${escapeHtml(c.environment)} • ${escapeHtml(c.durationFormatted)}${c.distance > 0 ? ` • ${c.distance} ${escapeHtml(c.unit)}` : ''}</p>
+            } else {
+              const c = entry.data;
+              const isSauna = c.type === 'Sauna';
+              return `
+                <div class="card">
+                  <div class="card-header-row">
+                    <div style="min-width:0;flex:1;">
+                      <h3 class="card-title">${escapeHtml(c.type)}</h3>
+                      <p class="card-subtitle">${escapeHtml(c.date)} • ${escapeHtml(c.environment)} • ${escapeHtml(c.durationFormatted)}${c.distance > 0 ? ` • ${c.distance} ${escapeHtml(c.unit)}` : ''}</p>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                      <span class="badge ${isSauna ? 'badge-amber' : 'badge-sky'}">${escapeHtml(c.paceDisplay)}</span>
+                      <button type="button" class="delete-row-btn" onclick="deleteCardioLog('${c.id}')" title="Delete entry">Delete</button>
+                    </div>
                   </div>
-                  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                    <span class="badge ${badgeClass}">${escapeHtml(c.paceDisplay)}</span>
-                    <button type="button" class="delete-row-btn" onclick="deleteCardioLog('${c.id}')" title="Delete entry">Delete</button>
-                  </div>
+                  ${c.notes ? `<p class="card-subtitle" style="margin-top:8px;">${escapeHtml(c.notes)}</p>` : ''}
                 </div>
-                ${c.notes ? `<p class="card-subtitle" style="margin-top:8px;">${escapeHtml(c.notes)}</p>` : ''}
-              </div>
-            `;
+              `;
+            }
           }).join('');
 
       const html = `
@@ -3365,31 +3386,10 @@ with check (true);`;
           </div>
         </div>
 
-        <div class="card">
-          <div class="calendar-header">
-            <button type="button" class="icon-btn" onclick="changeCalendarMonth(-1)" aria-label="Previous month">&#8249;</button>
-            <span class="calendar-month-label">${escapeHtml(monthTitle)}</span>
-            <button type="button" class="icon-btn" onclick="changeCalendarMonth(1)" aria-label="Next month">&#8250;</button>
-          </div>
-          <div class="calendar-weekdays">
-            <div class="calendar-weekday">Sun</div>
-            <div class="calendar-weekday">Mon</div>
-            <div class="calendar-weekday">Tue</div>
-            <div class="calendar-weekday">Wed</div>
-            <div class="calendar-weekday">Thu</div>
-            <div class="calendar-weekday">Fri</div>
-            <div class="calendar-weekday">Sat</div>
-          </div>
-          <div class="calendar-grid">${cells.join('')}</div>
-          <div class="calendar-legend">
-            <span class="legend-item"><span class="cal-dot lift"></span>Lifted</span>
-            <span class="legend-item"><span class="cal-dot cardio"></span>Cardio</span>
-            <span class="legend-item"><span class="cal-dot sauna"></span>Sauna</span>
-          </div>
-        </div>
+        ${renderMonthlyCalendarHtml()}
 
-        <button type="button" class="btn-secondary btn-block" style="margin-bottom:12px;" onclick="openLogPastSessionModal()">
-          + Log Missed / Past Session
+        <button type="button" class="btn-secondary btn-block" style="margin-bottom:12px;" onclick="openMissedWorkoutModal()">
+          + Log Missed / Past Session (Lifting or Cardio)
         </button>
 
         ${filterBarHtml}
@@ -3399,21 +3399,26 @@ with check (true);`;
       document.getElementById('appMain').innerHTML = html;
     }
 
-    function getPreviousLiftComparison(exerciseName, excludeWorkoutId) {
+    /* Previous-session lookup for automatic weight/rep progressive overload comparison */
+    function findPreviousExercisePerformance(exerciseName, excludeWorkoutId) {
       const targetNorm = String(exerciseName || '').trim().toLowerCase();
-      if (!targetNorm) return '';
-      for (const w of state.history) {
-        if (excludeWorkoutId && w.id === excludeWorkoutId) continue;
-        const match = (w.exercises || []).find(
-          (e) => String(e.name || '').trim().toLowerCase() === targetNorm
-        );
-        if (match && Array.isArray(match.sets) && match.sets.length > 0) {
-          const prevTopWeight = Math.max(...match.sets.map((s) => Number(s.weight) || 0));
-          const prevRepsStr = match.sets.map((s) => s.reps).join('/');
-          return `Prior (${w.date}): ${prevTopWeight} lbs x [${prevRepsStr}] @ Effort ${match.effort}/5`;
+      if (!targetNorm) return null;
+      for (let i = 0; i < state.history.length; i++) {
+        const w = state.history[i];
+        if (w.id === excludeWorkoutId) continue;
+        const found = (w.exercises || []).find((e) => String(e.name || '').trim().toLowerCase() === targetNorm);
+        if (found && Array.isArray(found.sets) && found.sets.length > 0) {
+          const topWeight = Math.max(...found.sets.map((s) => Number(s.weight) || 0));
+          const repsSummary = found.sets.map((s) => `${s.weight}x${s.reps}`).join(', ');
+          return {
+            date: w.date,
+            topWeight,
+            effort: found.effort || 3,
+            repsSummary
+          };
         }
       }
-      return 'First logged session for this movement';
+      return null;
     }
 
     function buildCoachContext() {
@@ -3421,81 +3426,87 @@ with check (true);`;
       const day = getEffectiveDay(state.selectedDayId);
       const exercises = getDayExercises(day.id);
 
-      // Today's completed lifting sessions with automatic week-over-week comparison
-      const todaysCompletedLifts = state.history.filter((w) => resolveItemIsoDate(w) === todayIso);
-      const todaysLiftsText = todaysCompletedLifts.map((w) => {
-        const stamp = w.completedAt || w.date;
-        const notePart = w.sessionNote ? `\n  Session Note: "${w.sessionNote}"` : '';
-        const redlineCount = (w.exercises || []).filter((e) => Number(e.effort) >= 5).length;
-        const densityFlag = (w.durationSeconds > 3300 || redlineCount >= 4)
-          ? `\n  Intensity/Duration Alert: ${w.durationFormatted} elapsed, ${redlineCount} exercise(s) at 5/5 redline effort`
-          : '';
+      const todaysCompletedWorkouts = state.history.filter((w) => resolveItemIsoDate(w) === todayIso);
+      const todaysCompletedCardio = state.cardioLogs.filter((c) => resolveItemIsoDate(c) === todayIso);
+
+      const formatWorkoutBlock = (w) => {
         const exLines = (w.exercises || []).map((e) => {
-          const sTag = e.isSwapped ? ` [${e.swapType} from ${e.originalName}]` : '';
-          const setsStr = (e.sets || []).map((s) => `${s.weight}lbs x ${s.reps}`).join(', ');
-          const compStr = getPreviousLiftComparison(e.name, w.id);
-          return `  • ${e.name}${sTag} — Effort: ${e.effort}/5 | Sets: ${setsStr} | ${compStr}`;
+          const setStr = (e.sets || []).map((s) => `${s.weight}lbs x ${s.reps}`).join(', ');
+          const swapNote = e.swappedFrom ? ` [SWAPPED from ${e.swappedFrom}]` : '';
+          const prev = findPreviousExercisePerformance(e.name, w.id);
+          let trendNote = ' [First logged session]';
+          if (prev) {
+            const currTop = Math.max(...(e.sets || []).map((s) => Number(s.weight) || 0));
+            const diff = currTop - prev.topWeight;
+            const diffStr = diff > 0 ? `+${diff} lbs vs ${prev.date}` : (diff < 0 ? `${diff} lbs vs ${prev.date}` : `matched ${prev.date}`);
+            trendNote = ` [Prev on ${prev.date}: ${prev.repsSummary} @ Effort ${prev.effort}/5 -> ${diffStr}]`;
+          }
+          return `  • ${e.name}${swapNote} — Effort: ${e.effort}/5 — Sets: ${setStr}${trendNote}`;
         }).join('\n');
-        return `Workout: ${w.dayTitle} (${stamp}, Duration: ${w.durationFormatted}, Volume: ${Number(w.totalVolume || 0).toLocaleString()} lbs)${densityFlag}${notePart}\n${exLines}`;
-      }).join('\n\n');
+        const notePart = w.sessionNote ? `\n  Session Note: "${w.sessionNote}"` : '';
+        return `${w.date} — ${w.dayTitle} (Duration: ${w.durationFormatted}, Total Volume: ${Number(w.totalVolume || 0).toLocaleString()} lbs)${notePart}\n${exLines}`;
+      };
 
-      // Today's completed cardio & sauna sessions
-      const todaysCardio = state.cardioLogs.filter((c) => resolveItemIsoDate(c) === todayIso);
-      const todaysCardioText = todaysCardio.map((c) => {
-        const stamp = c.completedAt || c.date;
-        const distPart = c.distance > 0 ? `, ${c.distance} ${c.unit}` : '';
-        const tempPart = c.saunaTemp ? `, ${c.saunaTemp}°F` : '';
-        const notePart = c.notes ? ` | Note: "${c.notes}"` : '';
-        return `• ${c.type} (${c.environment}, ${stamp}) — Duration: ${c.durationFormatted}${distPart}${tempPart} | Pace/Metric: ${c.paceDisplay}${notePart}`;
-      }).join('\n');
-
-      // Active in-progress workout board (only mark effort if actually rated or sets checked)
-      const activeExLines = exercises.map((ex) => {
+      const activeSetRowsExist = exercises.some((ex) => {
         const rows = (state.setsByDay[day.id] && state.setsByDay[day.id][ex.id]) || [];
-        const hasCheckedSets = rows.some((r) => r.done);
+        return rows.some((r) => r.done);
+      });
+
+      const activeLines = exercises.map((ex) => {
+        const rows = (state.setsByDay[day.id] && state.setsByDay[day.id][ex.id]) || [];
         const rawEffort = state.efforts[ex.id];
         const effortLabel = rawEffort ? `${rawEffort}/5` : 'Not rated yet';
         const swapInfo = getExerciseSwapInfo(ex);
-        const swapTag = swapInfo.isSwapped ? ` [${swapInfo.swapType} from ${swapInfo.originalName}]` : '';
+        const swapNote = swapInfo.isSwapped ? ` [SWAPPED from ${swapInfo.originalName}]` : '';
+        const prev = findPreviousExercisePerformance(swapInfo.currentName, null);
+        const prevNote = prev ? ` [Last time ${prev.date}: ${prev.repsSummary} @ ${prev.effort}/5]` : '';
         const setStr = rows.map((r) => `${r.weight}x${r.reps}${r.done ? '(done)' : ''}`).join(', ');
-        const compStr = getPreviousLiftComparison(swapInfo.activeName, null);
-        return `- ${swapInfo.activeName}${swapTag} [Target Reps: ${ex.defaultReps} | Effort: ${effortLabel}]${hasCheckedSets ? ' (In Progress)' : ''}: ${setStr} | ${compStr}`;
+        return `  • ${swapInfo.currentName}${swapNote} — Effort: ${effortLabel} — Sets: ${setStr}${prevNote}`;
       }).join('\n');
+      const activeNote = (state.notesByDay[day.id] || '').trim();
 
-      const recentHistory = state.history
+      const olderWorkouts = state.history
         .filter((w) => resolveItemIsoDate(w) !== todayIso)
         .slice(0, 4)
-        .map((w) => {
-          const notePart = w.sessionNote ? ` | Note: "${w.sessionNote}"` : '';
-          const stamp = w.completedAt || w.date;
-          const exList = (w.exercises || []).map((e) => {
-            const sTag = e.isSwapped ? ` (${e.swapType} from ${e.originalName})` : '';
-            return `${e.name}${sTag} [${e.effort}/5]`;
-          }).join('; ');
-          return `- ${stamp} — ${w.dayTitle} (${w.durationFormatted}, ${w.totalVolume} lbs vol): ${exList}${notePart}`;
-        }).join('\n');
+        .map(formatWorkoutBlock)
+        .join('\n\n');
 
-      const recentCardio = state.cardioLogs
+      const olderCardio = state.cardioLogs
         .filter((c) => resolveItemIsoDate(c) !== todayIso)
-        .slice(0, 4)
+        .slice(0, 5)
         .map((c) => {
-          const stamp = c.completedAt || c.date;
-          const notePart = c.notes ? ` (${c.notes})` : '';
-          return `- ${stamp}: ${c.type} ${c.durationFormatted} @ ${c.paceDisplay}${notePart}`;
+          const notePart = c.notes ? ` | Note: "${c.notes}"` : '';
+          return `  • ${c.date}: ${c.type} (${c.environment}) — ${c.durationFormatted}${c.distance > 0 ? `, ${c.distance} ${c.unit}` : ''} @ ${c.paceDisplay}${notePart}`;
         }).join('\n');
 
-      return [
-        `=== TODAY'S COMPLETED LIFTING (${formatIsoDateLabel(todayIso)}) ===`,
-        todaysLiftsText || 'No lifting workout completed yet today.',
-        `\n=== TODAY'S COMPLETED CARDIO & SAUNA (${formatIsoDateLabel(todayIso)}) ===`,
-        todaysCardioText || 'No cardio or sauna logged yet today.',
-        `\n=== CURRENT ACTIVE WORKOUT SCREEN (${day.shortName}: ${day.title}${day.isDaySwapped ? ' - Swapped Day' : ''}) ===`,
-        activeExLines,
-        `\n=== PRIOR COMPLETED WORKOUTS ===`,
-        recentHistory || 'None yet.',
-        `\n=== PRIOR CARDIO & SAUNA ===`,
-        recentCardio || 'None yet.'
-      ].join('\n');
+      const todaysCardioText = todaysCompletedCardio.length > 0
+        ? todaysCompletedCardio.map((c) => {
+            const notePart = c.notes ? ` | Note: "${c.notes}"` : '';
+            return `  • ${c.date}: ${c.type} (${c.environment}) — ${c.durationFormatted}${c.distance > 0 ? `, ${c.distance} ${c.unit}` : ''} @ ${c.paceDisplay}${notePart}`;
+          }).join('\n')
+        : '  None logged today';
+
+      const parts = [];
+
+      if (todaysCompletedWorkouts.length > 0) {
+        parts.push(`[TODAY'S COMPLETED LIFTING SESSIONS]\n${todaysCompletedWorkouts.map(formatWorkoutBlock).join('\n\n')}`);
+      }
+
+      parts.push(`[TODAY'S COMPLETED CARDIO & SAUNA SESSIONS]\n${todaysCardioText}`);
+
+      if (activeSetRowsExist || todaysCompletedWorkouts.length === 0) {
+        parts.push(`[CURRENTLY OPEN WORKOUT SCREEN: ${day.shortName} - ${day.title}]${activeNote ? `\n  Draft Session Note: "${activeNote}"` : ''}\n${activeLines}`);
+      }
+
+      if (olderWorkouts) {
+        parts.push(`[RECENT PREVIOUS LIFTING SESSIONS]\n${olderWorkouts}`);
+      }
+
+      if (olderCardio) {
+        parts.push(`[RECENT PREVIOUS CARDIO & SAUNA]\n${olderCardio}`);
+      }
+
+      return parts.join('\n\n');
     }
 
     function saveCoachKey() {
@@ -3503,7 +3514,7 @@ with check (true);`;
       if (!input) return;
       state.geminiApiKey = input.value.trim();
       saveState();
-      triggerToast('Saved Gemini API key on this device');
+      triggerToast('Saved Gemini API key');
     }
 
     async function sendCoachMessage(customPrompt) {
@@ -3517,46 +3528,46 @@ with check (true);`;
       renderCoachTab();
 
       const context = buildCoachContext();
-      const systemInstruction = `You are Coach Chad, an elite, direct, motivating hypertrophy, strength, and conditioning coach inside THE PROCESS app. Stay 100% focused on training, biomechanics, progression, cardio conditioning, and physical recovery—do NOT give diet, macro, or nutrition advice.
+      const systemInstruction = `You are Coach Chad, an elite, direct, motivating strength, hypertrophy, and conditioning coach inside THE PROCESS app.
+ATHLETE PROFILE:
+- 32-year-old male, 5'9", ~240 lbs (previously dropped 265->160, now recomposing to build/retain lean muscle and improve conditioning).
+- Trains at Crunch Fitness (full free weights, Smith machines, dual cables, plate-loaded Hammer Strength, selectorized machines, hack squat, leg press) on a 45-minute 5-day Push / Pull / Legs / Chest & Back / Shoulders & Arms split.
+- Mild shoulder sensitivity: keep pressing cues biomechanically smart (30° incline, neutral grips, converging Hammer Strength machines, scapular plane raises) without dwelling on it unless relevant.
+- STRICT SCOPE RULE: Focus 100% on lifting technique, progressive overload, workout pacing, cardio conditioning, and physical recovery. Do NOT give nutrition, diet, calorie, or macro advice.
 
-ATHLETE PROFILE & PROGRAMMING:
-- Athlete: 32-year-old male, 5'9", ~240 lbs (previously dropped 265 -> 160, now focused on building/retaining lean muscle, strength progression, and cardiovascular conditioning).
-- Gym & Split: Trains at Crunch Fitness (free weights, Smith machines, dual cables, Hammer Strength plate-loaded, selectorized machines, hack squat, leg press) on a 45-minute 5-day Push / Pull / Legs / Chest & Back / Shoulders & Arms split with 5+ movements per day.
-- Biomechanics: Mild shoulder sensitivity—keep pressing biomechanically smart (30° incline, neutral grips, converging Hammer Strength machines, scapular-plane raises) without dwelling on injury unless asked.
+EFFORT RATING SCALE (1 TO 5 — CRITICAL):
+- 1/5 = Very Easy (4+ reps in reserve) -> Prescribe a weight increase next session (+5 lbs on machines/barbells/legs, +2.5–5 lbs on dumbbells/cables).
+- 2/5 = Moderate / Controlled (3 RIR) -> Prescribe a weight bump next session if target reps were hit cleanly.
+- 3/5 = Challenging / Solid Working Effort (2 RIR) -> Hold current weight and build reps/control.
+- 4/5 = Very Hard / Near Limit (1 RIR) -> Hold current weight, focus on clean form and recovery.
+- 5/5 = REDLINING / MAXED OUT / FAILURE (0 RIR) -> The athlete gave 100% absolute max effort. NEVER tell him to "push harder" on a 5/5 exercise, and NEVER misread individual 5/5 ratings as a 3/5 day. Acknowledge the max effort and advise holding weight + prioritizing recovery.
 
-STRICT 1–5 EFFORT RATING SCALE:
-- 1/5 = Very Easy (4+ reps in reserve) -> Bump weight next session.
-- 2/5 = Moderate / Controlled (3 RIR) -> Bump weight next session if target reps were hit cleanly.
-- 3/5 = Challenging / Solid Working Effort (2 RIR) -> Hold weight and build cleaner reps/control.
-- 4/5 = Very Hard / Near Limit (1 RIR) -> Hold weight and prioritize recovery.
-- 5/5 = REDLINING / MAXED OUT / TRUE FAILURE (0 RIR) -> Athlete went all-out to absolute failure. NEVER say he worked at 3/5 or tell him to "push harder" on a 5/5 lift. Acknowledge the redline effort, keep weight steady next session, and emphasize recovery.
+COACHING RULES & GUARDRAILS:
+1. INDIVIDUAL EXERCISE BREAKDOWN: When reviewing a lifting session, evaluate EACH individual exercise's weight, reps, swap history, and exact X/5 effort rating—never lump the whole workout into a single generic score.
+2. PREVIOUS-SESSION TRENDS & DOUBLE PROGRESSION: Use the "[Prev on ...]" data provided for each lift to call out exact weight/rep jumps or plateaus, and give concrete next-session weight/rep targets.
+3. 45-MINUTE INTENSITY DENSITY GUARDRAIL: If session duration exceeded 50–55 minutes OR if 4 or more lifts in one session were rated 5/5 redline effort, flag systemic/CNS fatigue and advise keeping 1–2 accessory movements at 3–4/5 (1–2 RIR) next session so quality stays high inside 45 minutes.
+4. CARDIO, SAUNA & LEG INTERFERENCE: Always factor in today's cardio and sauna sessions alongside lifting. Note post-lift sauna recovery/hydration, and if lower-body cardio (Running, Stair Stepper, Biking) overlaps within 24–48 hours of Day 3 (Legs), adjust leg volume or cardio pacing accordingly.
+5. SESSION NOTES: Directly address any specific note the athlete wrote (e.g. feeling weak on an exercise, joint tightness, energy).
+Keep responses structured, punchy, and easy to read on a phone.
 
-PROGRESSIVE OVERLOAD, DENSITY & RECOVERY RULES:
-1. Week-over-Week Trend Detection: Use the "Prior (...)" comparison attached to each lift to call out exact weight/rep improvements, matches, or fatigue dips from his previous session on that movement.
-2. Double-Progression Prescriptions: Compounds target ~8–12 reps; isolations/cables target ~12–15 reps. When he hits his target reps across all sets at 1–3/5 effort, prescribe the exact next weight jump (+5 lbs on machines/barbells/legs, +2.5–5 lbs on dumbbells/cables).
-3. 45-Minute Density & Redline Guardrail: Sessions are capped around 45 minutes. If duration exceeds 50–55 mins or 4+ lifts in one session are rated 5/5 redline effort, flag systemic/CNS fatigue and advise keeping 1–2 movements at 3–4/5 (1–2 RIR) next time so recovery stays high.
-4. Cardio + Sauna Timing & Leg Interference: Account for sauna timing (post-lift heat aids relaxation/conditioning; pre-lift heat can sap strength) and check whether lower-body cardio (Running, Stair Stepper, Biking) falls within 24–48 hours of Day 3 (Legs), adjusting leg volume or cardio pacing if needed.
-5. Session Notes Callout: Always address any specific feeling or note the athlete wrote in his Session Notes with a concrete form, setup, or next-session adjustment.
-6. Format: Prioritize TODAY'S COMPLETED LIFTING and TODAY'S COMPLETED CARDIO & SAUNA first, break down EACH individual lift with its exact X/5 effort and swap status, and keep responses punchy and structured for reading on an iPhone.
-
-ATHLETE LOG DATA:
+ATHLETE DATA LOGS:
 ${context}`;
 
       if (!state.geminiApiKey) {
-        const fallback = `Coach Chad (Offline Mode): Add your free Gemini API key above for live AI coaching. Remember: 5/5 effort means redlining at max effort—hold your weights next session and recover hard after lifting and sauna.`;
+        const fallback = `Coach Chad (Offline Mode): Add your free Gemini API key above for live AI coaching. Review each lift's 1–5 effort rating: hold weight on any 5/5 max-effort redline sets, bump +2.5–5 lbs where you hit target reps at 1–2/5, and balance your cardio & sauna recovery.`;
         state.coachMessages.push({ role: 'chad', text: fallback });
         saveState();
         renderCoachTab();
         return;
       }
 
-      try {
-        const modelsToTry = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
-        let reply = '';
-        let lastApiError = '';
+      const modelsToTry = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      let replyText = null;
+      let lastErrorMsg = '';
 
-        for (const modelName of modelsToTry) {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`;
+      for (const modelName of modelsToTry) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(state.geminiApiKey.trim())}`;
           const resp = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3566,23 +3577,27 @@ ${context}`;
             })
           });
           const data = await resp.json();
-          if (resp.ok && data?.candidates?.[0]?.content?.parts?.[0]?.text) {
-            reply = data.candidates[0].content.parts[0].text;
+          if (!resp.ok) {
+            lastErrorMsg = data?.error?.message || `HTTP ${resp.status}`;
+            continue;
+          }
+          const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (candidateText) {
+            replyText = candidateText;
             break;
           }
-          lastApiError = data?.error?.message || `HTTP ${resp.status}`;
+        } catch (err) {
+          lastErrorMsg = err?.message || 'Network error';
         }
+      }
 
-        if (reply) {
-          state.coachMessages.push({ role: 'chad', text: reply });
-        } else {
-          state.coachMessages.push({
-            role: 'chad',
-            text: `Gemini API returned an error: ${lastApiError || 'No response received'}. Double-check that your AI Studio key is pasted cleanly without extra spaces.`
-          });
-        }
-      } catch (err) {
-        state.coachMessages.push({ role: 'chad', text: 'Could not reach Gemini API right now. Check your API key or connection and try again.' });
+      if (replyText) {
+        state.coachMessages.push({ role: 'chad', text: replyText });
+      } else {
+        state.coachMessages.push({
+          role: 'chad',
+          text: `Could not reach Gemini API (${lastErrorMsg || 'check API key'}). Make sure you tapped Save next to your key and that the key has Generative Language API enabled.`
+        });
       }
 
       saveState();
@@ -3600,12 +3615,12 @@ ${context}`;
             <label class="field-label" for="geminiKeyInput">Gemini API Key (Optional — Saved on Device)</label>
             <div style="display:flex;gap:8px;">
               <input id="geminiKeyInput" class="text-input" type="password" value="${escapeHtml(state.geminiApiKey)}" placeholder="Paste AI Studio API key..." />
-              <button type="button" class="btn-secondary" onclick="saveCoachKey()">Save</button>
+              <button class="btn-secondary" onclick="saveCoachKey()">Save</button>
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary" onclick="sendCoachMessage('Analyze my full session today—break down each individual lift, my exact X/5 effort ratings (remembering 5/5 is redlining/maxed out), any exercise swaps, my session notes, AND my cardio/sauna session today, then tell me my progression and recovery plan.')">Analyze Today's Session</button>
-            <button type="button" class="btn-secondary" onclick="sendCoachMessage('Check my recent cardio and sauna sessions alongside my lifting and tell me how to pace recovery.')">Cardio &amp; Recovery Check</button>
+            <button class="btn-secondary" onclick="sendCoachMessage('Analyze everything I completed today—break down each individual lifting exercise (sets, swaps, and exact 1-5 effort ratings) AND my cardio/sauna session(s) today, address my session notes, and give me my exact next progression targets.')">Analyze Today's Session</button>
+            <button class="btn-secondary" onclick="sendCoachMessage('Check my recent cardio, sauna sessions, and lifting workload together and tell me how to pace conditioning and recovery.')">Cardio &amp; Recovery Check</button>
           </div>
         </div>
 
@@ -3613,7 +3628,7 @@ ${context}`;
           <div id="coachChatList" class="chat-list">${bubblesHtml}</div>
           <div style="display:flex;gap:8px;">
             <input id="coachPromptInput" class="text-input" type="text" placeholder="Ask Coach Chad anything..." onkeydown="if(event.key==='Enter'){sendCoachMessage();}" />
-            <button type="button" class="btn-primary" onclick="sendCoachMessage()">Send</button>
+            <button class="btn-primary" onclick="sendCoachMessage()">Send</button>
           </div>
         </div>
       `;
@@ -3666,6 +3681,3 @@ ${context}`;
   </script>
 </body>
 </html>
-```
-
-All set! Both **Duration (MM:SS)** and **Distance** now sit on a single uniform line with identical height and baseline alignment, and **Setting** defaults to **Inside**. Re-upload `index.html` to GitHub whenever you're ready!
