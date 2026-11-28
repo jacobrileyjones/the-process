@@ -2118,7 +2118,14 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId];
       if (!rows || !rows[setIndex]) return;
-      rows[setIndex].reps = Math.max(0, parseInt(newRepsRaw, 10) || 0);
+      const parsedReps = Math.max(0, parseInt(newRepsRaw, 10) || 0);
+      for (let i = setIndex; i < rows.length; i++) {
+        rows[i].reps = parsedReps;
+        const inputEl = document.getElementById(`r_${dayId}_${exId}_${i}`);
+        if (inputEl && i > setIndex) {
+          inputEl.value = parsedReps;
+        }
+      }
       saveState();
     }
 
@@ -2557,6 +2564,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
             </td>
             <td>
               <input
+                id="r_${day.id}_${ex.id}_${idx}"
                 class="num-input"
                 type="number"
                 inputmode="numeric"
@@ -3416,9 +3424,6 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
             if (entry.kind === 'lift') {
               const w = entry.data;
               const isExpanded = Boolean(state.expandedHistory[w.id]);
-              const exSummary = (w.exercises || [])
-                .map((e) => `${escapeHtml(e.name)} (${e.sets.length} sets, Effort ${e.effort}/5)`)
-                .join(' • ');
 
               const detailedSetsHtml = (w.exercises || []).map((e) => {
                 const setListStr = (e.sets || [])
@@ -3447,8 +3452,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
                       <button type="button" class="delete-row-btn" onclick="deleteWorkoutLog('${w.id}')" title="Delete workout">Delete</button>
                     </div>
                   </div>
-                  <p class="card-subtitle" style="margin-top:8px;cursor:pointer;" onclick="toggleHistoryExpand('${w.id}')">${exSummary}</p>
-                  <div style="margin-top:6px;">
+                  <div style="margin-top:8px;">
                     <button type="button" class="btn-secondary btn-compact" onclick="toggleHistoryExpand('${w.id}')">
                       ${isExpanded ? '&#9650; Hide Details' : '&#9660; View Sets & Notes'}
                     </button>
