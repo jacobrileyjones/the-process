@@ -32,6 +32,8 @@
     html {
       margin: 0;
       padding: 0;
+      height: 100%;
+      overflow: hidden;
       background-color: var(--bg-page);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -45,16 +47,22 @@
       padding: 0;
       background-color: var(--bg-page);
       color: var(--text-primary);
-      min-height: 100%;
+      height: 100%;
+      height: 100dvh;
       width: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
 
     .app-shell {
-      min-height: 100vh;
-      padding-top: calc(52px + env(safe-area-inset-top));
-      padding-bottom: calc(96px + env(safe-area-inset-bottom));
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
       width: 100%;
-      overflow-x: clip;
+      overflow: hidden;
     }
 
     .container {
@@ -66,10 +74,7 @@
 
     /* Top Header */
     .topbar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
+      flex: 0 0 auto;
       z-index: 30;
       background: #060911;
       border-bottom: 1px solid var(--border-subtle);
@@ -81,7 +86,13 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .brand-title {
@@ -89,7 +100,7 @@
       align-items: center;
       gap: 8px;
       margin: 0;
-      font-size: 15px;
+      font-size: 16px;
       font-weight: 900;
       letter-spacing: 0.08em;
       text-transform: uppercase;
@@ -109,13 +120,6 @@
       font-size: 12px;
     }
 
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
     .sync-pill {
       display: inline-flex;
       align-items: center;
@@ -123,9 +127,9 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
-      padding: 5px 9px;
+      padding: 4px 9px;
       font-size: 11px;
-      font-weight: 800;
+      font-weight: 700;
       color: var(--text-secondary);
       cursor: pointer;
     }
@@ -149,9 +153,9 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
-      padding: 5px 10px;
+      padding: 4px 10px;
       font-size: 11px;
-      font-weight: 800;
+      font-weight: 700;
       color: var(--text-secondary);
     }
 
@@ -164,7 +168,7 @@
     .status-dot {
       width: 7px;
       height: 7px;
-      border-radius: 999px;
+      border-radius: 50%;
       background: var(--text-muted);
     }
 
@@ -178,28 +182,35 @@
       justify-content: center;
       width: 30px;
       height: 30px;
-      border-radius: 8px;
+      border-radius: 9px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-card-inner);
       color: var(--text-primary);
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      flex-shrink: 0;
     }
 
     .icon-btn:active {
       transform: scale(0.96);
     }
 
-    /* Main Content */
+    /* Main Content — dedicated internal scroll container so bars never detach on iOS */
     .main-content {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
       padding-top: 12px;
+      padding-bottom: 24px;
     }
 
     /* Day Selector */
     .day-scroller {
       display: flex;
-      gap: 7px;
+      gap: 8px;
       overflow-x: auto;
       padding-bottom: 6px;
       margin-bottom: 12px;
@@ -216,7 +227,7 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: 14px;
-      padding: 8px 8px;
+      padding: 10px 10px;
       text-align: center;
       cursor: pointer;
       color: var(--text-secondary);
@@ -228,29 +239,19 @@
       color: var(--text-primary);
     }
 
-    .day-pill-num {
-      display: block;
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      opacity: 0.8;
-    }
-
     .day-pill-name {
       display: block;
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 800;
-      margin-top: 2px;
       white-space: nowrap;
     }
 
-    /* Silent Session Control Banner */
+    /* Session Control Bar */
     .session-control-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
       background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.95));
       border: 1px solid rgba(16, 185, 129, 0.35);
       border-radius: 16px;
@@ -263,16 +264,15 @@
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
       border-radius: 16px;
-      padding: 13px;
+      padding: 14px;
       margin-bottom: 12px;
-      width: 100%;
     }
 
     .card-header-row {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
     }
 
     .card-title {
@@ -280,7 +280,6 @@
       font-size: 15px;
       font-weight: 800;
       color: var(--text-primary);
-      word-break: break-word;
     }
 
     .card-subtitle {
@@ -293,7 +292,7 @@
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
     }
 
     .swap-day-actions {
@@ -311,7 +310,6 @@
       font-size: 11px;
       font-weight: 700;
       border: 1px solid transparent;
-      white-space: nowrap;
     }
 
     .badge-emerald {
@@ -320,16 +318,16 @@
       border-color: rgba(16, 185, 129, 0.35);
     }
 
-    .badge-sky {
-      background: rgba(56, 189, 248, 0.14);
-      color: #7dd3fc;
-      border-color: rgba(56, 189, 248, 0.35);
-    }
-
     .badge-amber {
       background: rgba(245, 158, 11, 0.14);
       color: #fcd34d;
       border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .badge-sky {
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.35);
     }
 
     .badge-indigo {
@@ -352,7 +350,6 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      touch-action: manipulation;
     }
 
     .btn-primary:hover {
@@ -368,46 +365,55 @@
       color: var(--text-primary);
       border: 1px solid var(--border-strong);
       border-radius: 12px;
-      padding: 8px 11px;
+      padding: 9px 12px;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      flex-shrink: 0;
-      touch-action: manipulation;
+      gap: 6px;
     }
 
     .btn-secondary:active {
       transform: scale(0.98);
     }
 
-    .btn-compact {
-      padding: 6px 10px;
-      font-size: 11px;
-      border-radius: 10px;
-    }
-
     .btn-danger {
-      background: rgba(244, 63, 94, 0.16);
+      background: rgba(244, 63, 94, 0.18);
       color: #fda4af;
       border: 1px solid rgba(244, 63, 94, 0.45);
       border-radius: 12px;
-      padding: 10px 14px;
-      font-size: 13px;
+      padding: 9px 12px;
+      font-size: 12px;
       font-weight: 800;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      touch-action: manipulation;
+    }
+
+    .btn-compact {
+      padding: 7px 10px;
+      font-size: 11px;
+      border-radius: 10px;
     }
 
     .btn-block {
       width: 100%;
+    }
+
+    .delete-row-btn {
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.32);
+      color: #fda4af;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
     }
 
     .day-option-card {
@@ -430,17 +436,16 @@
 
     .day-option-badge {
       flex-shrink: 0;
-      min-width: 74px;
+      min-width: 78px;
       height: 28px;
       padding: 0 10px;
       justify-content: center;
       white-space: nowrap;
     }
 
-    /* Set Table — sized cleanly for narrow iPhones */
+    /* Set Table */
     .sets-table {
       width: 100%;
-      table-layout: fixed;
       border-collapse: collapse;
       margin-top: 10px;
     }
@@ -449,30 +454,23 @@
       font-size: 10px;
       font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.06em;
       color: var(--text-muted);
       text-align: center;
-      padding: 0 2px 6px 2px;
+      padding: 0 4px 6px 4px;
     }
 
-    .sets-table th:nth-child(1) { width: 34px; }
-    .sets-table th:nth-child(2) { width: auto; }
-    .sets-table th:nth-child(3) { width: auto; }
-    .sets-table th:nth-child(4) { width: 42px; }
-    .sets-table th:nth-child(5) { width: 34px; }
-
     .sets-table td {
-      padding: 3px 2px;
+      padding: 4px;
       text-align: center;
-      vertical-align: middle;
     }
 
     .set-num-pill {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 24px;
-      height: 24px;
+      width: 26px;
+      height: 26px;
       border-radius: 8px;
       background: var(--bg-card-inner);
       font-size: 12px;
@@ -482,16 +480,15 @@
 
     .num-input {
       width: 100%;
-      max-width: 76px;
+      max-width: 84px;
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: 10px;
-      padding: 7px 4px;
+      padding: 8px 6px;
       color: var(--text-primary);
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 700;
       text-align: center;
-      touch-action: manipulation;
     }
 
     .num-input:focus {
@@ -512,7 +509,6 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      touch-action: manipulation;
     }
 
     .done-check-btn.completed {
@@ -525,21 +521,15 @@
       width: 26px;
       height: 26px;
       border-radius: 8px;
-      border: 1px solid rgba(244, 63, 94, 0.3);
+      border: 1px solid rgba(244, 63, 94, 0.28);
       background: rgba(244, 63, 94, 0.1);
       color: #fda4af;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 800;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 0;
-      touch-action: manipulation;
-    }
-
-    .remove-set-btn:active {
-      transform: scale(0.95);
     }
 
     /* Effort Scale 1-5 */
@@ -547,7 +537,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
       margin-top: 10px;
       padding-top: 10px;
       border-top: 1px solid var(--border-subtle);
@@ -555,20 +545,19 @@
 
     .effort-buttons {
       display: flex;
-      gap: 4px;
+      gap: 5px;
     }
 
     .effort-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-card-inner);
       color: var(--text-secondary);
       font-size: 12px;
       font-weight: 800;
       cursor: pointer;
-      touch-action: manipulation;
     }
 
     .effort-btn.selected {
@@ -577,7 +566,7 @@
       color: #04130d;
     }
 
-    /* Cue & Expandable History Boxes */
+    /* Cue Box */
     .cue-box {
       margin-top: 10px;
       background: var(--bg-card-inner);
@@ -586,28 +575,6 @@
       padding: 10px 12px;
       font-size: 12px;
       color: var(--text-secondary);
-    }
-
-    .history-detail-panel {
-      margin-top: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border-subtle);
-    }
-
-    .delete-row-btn {
-      background: rgba(244, 63, 94, 0.12);
-      color: #fda4af;
-      border: 1px solid rgba(244, 63, 94, 0.35);
-      border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-      touch-action: manipulation;
-    }
-
-    .delete-row-btn:active {
-      transform: scale(0.96);
     }
 
     .ex-title-wrap {
@@ -643,7 +610,63 @@
       color: var(--emerald);
     }
 
-    /* Monthly Activity Calendar */
+    /* Forms */
+    .field-group {
+      margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+    }
+
+    .text-input, .select-input, .textarea-input {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    .text-input, .select-input {
+      height: 42px;
+    }
+
+    .text-input:focus, .select-input:focus, .textarea-input:focus {
+      outline: none;
+      border-color: var(--emerald);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      align-items: end;
+    }
+
+    /* Live Pace Bar */
+    .pace-preview-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-card-inner);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 9px 12px;
+      margin-bottom: 10px;
+    }
+
+    /* Monthly Calendar */
     .calendar-header {
       display: flex;
       align-items: center;
@@ -653,7 +676,7 @@
 
     .calendar-month-label {
       font-size: 14px;
-      font-weight: 900;
+      font-weight: 800;
       color: var(--text-primary);
     }
 
@@ -662,14 +685,15 @@
       grid-template-columns: repeat(7, 1fr);
       gap: 4px;
       margin-bottom: 4px;
+      text-align: center;
     }
 
     .calendar-weekday {
-      text-align: center;
       font-size: 10px;
       font-weight: 800;
-      color: var(--text-muted);
       text-transform: uppercase;
+      color: var(--text-muted);
+      padding: 2px 0;
     }
 
     .calendar-grid {
@@ -700,18 +724,19 @@
     }
 
     .cal-day-cell.has-activity {
-      border-color: rgba(148, 163, 184, 0.34);
-      color: var(--text-primary);
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #fff;
     }
 
     .cal-day-cell.today {
-      border-color: rgba(16, 185, 129, 0.55);
+      border-color: var(--amber);
     }
 
     .cal-day-cell.selected {
-      background: var(--emerald-soft);
-      border-color: var(--emerald);
-      color: #ffffff;
+      outline: 2px solid var(--emerald);
+      background: rgba(16, 185, 129, 0.24);
+      color: #fff;
     }
 
     .cal-day-num {
@@ -725,19 +750,26 @@
       align-items: center;
       justify-content: center;
       gap: 3px;
-      min-height: 7px;
+      min-height: 6px;
     }
 
     .cal-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 999px;
-      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
     }
 
-    .cal-dot.lift { background: var(--emerald); }
-    .cal-dot.cardio { background: var(--sky); }
-    .cal-dot.sauna { background: var(--amber); }
+    .cal-dot.lift {
+      background: var(--emerald);
+    }
+
+    .cal-dot.cardio {
+      background: var(--sky);
+    }
+
+    .cal-dot.sauna {
+      background: var(--amber);
+    }
 
     .calendar-legend {
       display: flex;
@@ -748,7 +780,6 @@
       padding-top: 8px;
       border-top: 1px solid var(--border-subtle);
       font-size: 11px;
-      font-weight: 700;
       color: var(--text-secondary);
     }
 
@@ -771,14 +802,14 @@
     }
 
     .segment-btn {
+      background: transparent;
       border: none;
       border-radius: 9px;
-      padding: 8px 10px;
+      padding: 8px;
+      color: var(--text-secondary);
       font-size: 12px;
       font-weight: 800;
       cursor: pointer;
-      background: transparent;
-      color: var(--text-secondary);
     }
 
     .segment-btn.active {
@@ -786,79 +817,11 @@
       color: #04130d;
     }
 
-    /* Forms — 16px font prevents iOS Safari auto-zoom on focus */
-    .field-group {
-      margin-bottom: 10px;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .field-label {
-      display: block;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--text-secondary);
-      margin-bottom: 5px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .text-input, .select-input, .textarea-input {
-      display: block;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      min-height: 44px;
-      background: var(--bg-input);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 10px 12px;
-      color: var(--text-primary);
-      font-size: 16px;
-      font-family: inherit;
-      touch-action: manipulation;
-    }
-
-    input[type="date"].text-input {
-      -webkit-appearance: none;
-      appearance: none;
-      display: flex;
-      align-items: center;
-      min-height: 44px;
-      line-height: 1.2;
-      text-align: left;
-    }
-
-    input[type="date"].text-input::-webkit-date-and-time-value {
-      text-align: left;
-      margin: 0;
-    }
-
-    .text-input:focus, .select-input:focus, .textarea-input:focus {
-      outline: none;
-      border-color: var(--emerald);
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 10px;
-      align-items: stretch;
-    }
-
-    .pace-preview-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg-card-inner);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 9px 12px;
-      margin-bottom: 10px;
+    /* Progress Expanded Detail Panel */
+    .history-detail-panel {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
     }
 
     /* Coach Chat */
@@ -892,19 +855,14 @@
       margin-left: 24px;
     }
 
-    /* Bottom Navigation — anchored solidly to viewport bottom */
+    /* Bottom Navigation — locked at the bottom of the flex viewport shell */
     .bottom-nav {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
+      flex: 0 0 auto;
       width: 100%;
       z-index: 40;
       background: #060911;
       border-top: 1px solid var(--border-subtle);
       padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
-      transform: translateZ(0);
-      -webkit-transform: translateZ(0);
     }
 
     .bottom-nav-inner {
@@ -919,7 +877,7 @@
       background: transparent;
       border: none;
       border-radius: 12px;
-      padding: 6px 2px;
+      padding: 7px 4px;
       color: var(--text-muted);
       font-size: 11px;
       font-weight: 700;
@@ -928,7 +886,6 @@
       flex-direction: column;
       align-items: center;
       gap: 2px;
-      touch-action: manipulation;
     }
 
     .nav-btn.active {
@@ -941,7 +898,7 @@
       position: fixed;
       inset: 0;
       z-index: 50;
-      background: rgba(2, 6, 23, 0.84);
+      background: rgba(2, 6, 23, 0.82);
       display: none;
       align-items: center;
       justify-content: center;
@@ -954,8 +911,8 @@
 
     .modal-card {
       width: 100%;
-      max-width: 460px;
-      max-height: 85vh;
+      max-width: 480px;
+      max-height: 86vh;
       overflow-y: auto;
       background: var(--bg-card);
       border: 1px solid var(--border-strong);
@@ -966,7 +923,7 @@
     /* Toast */
     .toast {
       position: fixed;
-      top: calc(56px + env(safe-area-inset-top));
+      top: 56px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 60;
@@ -1011,6 +968,27 @@
     </header>
 
     <main id="appMain" class="container main-content"></main>
+
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <div class="bottom-nav-inner">
+        <button id="nav-workout" class="nav-btn active" onclick="switchTab('workout')">
+          <span>&#127947;</span>
+          <span>Workout</span>
+        </button>
+        <button id="nav-cardio" class="nav-btn" onclick="switchTab('cardio')">
+          <span>&#127939;</span>
+          <span>Cardio &amp; Sauna</span>
+        </button>
+        <button id="nav-progress" class="nav-btn" onclick="switchTab('progress')">
+          <span>&#128200;</span>
+          <span>Progress</span>
+        </button>
+        <button id="nav-coach" class="nav-btn" onclick="switchTab('coach')">
+          <span>&#129504;</span>
+          <span>Coach</span>
+        </button>
+      </div>
+    </nav>
   </div>
 
   <div id="toastBanner" class="toast"></div>
@@ -1018,27 +996,6 @@
   <div id="modalBackdrop" class="modal-backdrop" onclick="handleBackdropClick(event)">
     <div id="modalCard" class="modal-card"></div>
   </div>
-
-  <nav class="bottom-nav" aria-label="Primary Navigation">
-    <div class="bottom-nav-inner">
-      <button id="nav-workout" class="nav-btn active" onclick="switchTab('workout')">
-        <span>&#127947;</span>
-        <span>Workout</span>
-      </button>
-      <button id="nav-cardio" class="nav-btn" onclick="switchTab('cardio')">
-        <span>&#127939;</span>
-        <span>Cardio &amp; Sauna</span>
-      </button>
-      <button id="nav-progress" class="nav-btn" onclick="switchTab('progress')">
-        <span>&#128200;</span>
-        <span>Progress</span>
-      </button>
-      <button id="nav-coach" class="nav-btn" onclick="switchTab('coach')">
-        <span>&#129504;</span>
-        <span>Coach</span>
-      </button>
-    </div>
-  </nav>
 
   <script>
     const STORAGE_KEY = 'the_process_tracker_v1';
@@ -1377,7 +1334,7 @@
       coachMessages: [
         {
           role: 'chad',
-          text: 'Welcome to THE PROCESS. Log your sets, rate effort 1-5, swap an entire day whenever you need an extra Pull or custom body-part session, and tap Coach anytime for check-ins.'
+          text: 'Welcome to THE PROCESS. Log your sets, rate effort 1-5, swap an entire routine whenever you need an extra Pull or custom body-part session, and tap Coach anytime for check-ins.'
         }
       ]
     };
@@ -1848,40 +1805,40 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">
           Connect your Supabase project so all workouts, cardio/sauna logs, and swaps stay backed up across GitHub updates.
         </p>
+
         <div class="field-group">
           <label class="field-label" for="sbUrlInput">Supabase Project URL</label>
-          <input id="sbUrlInput" class="text-input" type="url" value="${escapeHtml(state.supabaseUrl)}" placeholder="https://xxxx.supabase.co" />
+          <input id="sbUrlInput" class="text-input" type="url" value="${escapeHtml(state.supabaseUrl)}" placeholder="https://your-project-id.supabase.co" />
         </div>
+
         <div class="field-group">
           <label class="field-label" for="sbKeyInput">Supabase Publishable / Anon Key</label>
           <input id="sbKeyInput" class="text-input" type="password" value="${escapeHtml(state.supabaseAnonKey)}" placeholder="sb_publishable_... or eyJ..." />
         </div>
+
         <div class="field-group">
           <label class="field-label" for="sbUserKeyInput">Profile Key</label>
           <input id="sbUserKeyInput" class="text-input" type="text" value="${escapeHtml(state.supabaseUserKey || 'default_athlete')}" placeholder="default_athlete" />
         </div>
-        <div class="grid-2" style="margin-bottom:10px;">
+
+        <div class="grid-2" style="margin-bottom:8px;">
           <button type="button" class="btn-secondary btn-block" onclick="saveSupabaseSettings('pull')">&#8595; Pull from Cloud</button>
           <button type="button" class="btn-primary btn-block" onclick="saveSupabaseSettings('push')">&#8593; Save &amp; Push</button>
         </div>
 
-        <div class="grid-2" style="margin-bottom:8px;">
-          <button type="button" class="btn-secondary btn-block" onclick="reloadLatestAppVersion()">
-            &#8635; Reload App Update
-          </button>
-          <button type="button" class="btn-secondary btn-block" onclick="copyMagicSetupLink()">
-            &#128279; Copy Setup Link
-          </button>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <button type="button" class="btn-secondary btn-block" onclick="reloadLatestAppVersion()">&#8635; Reload App Update</button>
+          <button type="button" class="btn-secondary btn-block" onclick="copyMagicSetupLink()">&#128279; Copy Setup Link</button>
         </div>
 
-        <button type="button" class="btn-secondary btn-block" style="margin-bottom:8px;" onclick="inspectAllSupabaseProfiles()">
+        <button type="button" class="btn-secondary btn-block" style="margin-bottom:10px;" onclick="inspectAllSupabaseProfiles()">
           &#128269; Check Saved Cloud Backups
         </button>
-        <div id="sbProfilesList"></div>
+        <div id="sbProfilesList" style="margin-bottom:10px;"></div>
 
-        <details style="margin-top:8px;">
-          <summary style="font-size:11px;font-weight:700;color:var(--text-secondary);cursor:pointer;">Show Supabase Table SQL (Already Created)</summary>
-          <pre style="background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;padding:8px;font-size:10px;overflow-x:auto;color:#cbd5e1;margin-top:6px;">${escapeHtml(sqlSnippet)}</pre>
+        <details style="font-size:11px;color:var(--text-secondary);">
+          <summary style="cursor:pointer;font-weight:700;color:var(--emerald);">Show Supabase Table SQL (Already Created)</summary>
+          <pre style="background:var(--bg-input);border:1px solid var(--border-subtle);border-radius:10px;padding:8px;overflow-x:auto;font-size:10px;color:#e2e8f0;margin-top:6px;white-space:pre-wrap;">${escapeHtml(sqlSnippet)}</pre>
         </details>
       `);
     }
@@ -2129,7 +2086,6 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       saveState();
     }
 
-    /* Checking off a set no longer auto-starts the session timer */
     function toggleSetDone(dayId, exId, setIndex) {
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId];
@@ -2217,14 +2173,14 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
                 ${escapeHtml(exSummary)}
               </div>
             </div>
-            <span class="badge day-option-badge ${isSelected ? 'badge-emerald' : 'badge-indigo'}">${isSelected ? 'Active' : 'Use Day'}</span>
+            <span class="badge day-option-badge ${isSelected ? 'badge-emerald' : 'badge-indigo'}">${isSelected ? 'Active' : 'Use Routine'}</span>
           </div>
         `;
       }).join('');
 
       openModal(`
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="margin:0;font-size:15px;font-weight:900;">Swap Entire ${escapeHtml(currentEff.shortName)} Routine</h3>
+          <h3 style="margin:0;font-size:15px;font-weight:900;">Swap ${escapeHtml(currentEff.pillLabel)} Routine</h3>
           <button class="icon-btn" onclick="closeModal()">&#10005;</button>
         </div>
         <p style="font-size:12px;color:var(--text-secondary);margin:0 0 12px 0;">
@@ -2232,7 +2188,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         </p>
         <div style="margin-bottom:14px;">${optionsHtml}</div>
         <div style="border-top:1px solid var(--border-subtle);padding-top:12px;">
-          <div class="field-label">Or Create Custom Body-Part Day</div>
+          <div class="field-label">Or Create Custom Body-Part Routine</div>
           <div class="field-group">
             <input id="customDayTitleInput" class="text-input" placeholder="e.g. Back & Rear Delts, Arms & Abs, Glutes/Hams" />
           </div>
@@ -2240,7 +2196,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
             <input id="customDayExercisesInput" class="text-input" placeholder="Exercises separated by commas (optional)" />
           </div>
           <button class="btn-secondary btn-block" onclick="createAndApplyCustomDay('${slotDayId}')">
-            + Create &amp; Switch to Custom Day
+            + Create &amp; Switch to Custom Routine
           </button>
         </div>
       `);
@@ -2270,7 +2226,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       closeModal();
       renderWorkoutTab();
       const eff = getEffectiveDay(slotDayId);
-      triggerToast(`Swapped ${eff.shortName} to ${eff.title}`);
+      triggerToast(`Swapped routine to ${eff.title}`);
     }
 
     function createAndApplyCustomDay(slotDayId) {
@@ -2278,7 +2234,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       const exEl = document.getElementById('customDayExercisesInput');
       const rawTitle = (titleEl ? titleEl.value : '').trim();
       if (!rawTitle) {
-        triggerToast('Enter a name for your custom day (e.g. Arms & Abs)');
+        triggerToast('Enter a name for your custom routine (e.g. Arms & Abs)');
         return;
       }
       const rawExList = (exEl ? exEl.value : '')
@@ -2328,7 +2284,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       saveState();
       renderWorkoutTab();
       const base = PROGRAM_DAYS.find((d) => d.id === slotDayId);
-      triggerToast(`Restored ${base ? base.shortName : 'day'} to default`);
+      triggerToast(`Restored ${base ? base.pillLabel : 'routine'} to default`);
     }
 
     function openSwapModal(exId) {
@@ -2488,7 +2444,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         isoDate: todayIso,
         date: formatDateTimeStamp(todayIso),
         dayId: day.id,
-        dayTitle: `${day.shortName}: ${day.title}`,
+        dayTitle: day.title,
         durationFormatted: elapsedSec > 0 ? formatStopwatch(elapsedSec) : 'Un-timed',
         durationSeconds: elapsedSec,
         totalSets,
@@ -2520,7 +2476,6 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         const label = eff.isDaySwapped ? `${eff.pillLabel}*` : eff.pillLabel;
         return `
           <button class="day-pill ${active}" onclick="selectDay('${d.id}')">
-            <span class="day-pill-num">${d.shortName}</span>
             <span class="day-pill-name">${escapeHtml(label)}</span>
           </button>
         `;
@@ -2678,11 +2633,11 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         <div class="card">
           <div class="day-banner">
             <div style="min-width:0;flex:1;">
-              <h2 class="card-title">${escapeHtml(day.shortName)}: ${escapeHtml(day.title)}${day.isDaySwapped ? ' <span class="badge badge-indigo">Swapped Day</span>' : ''}</h2>
+              <h2 class="card-title">${escapeHtml(day.title)}${day.isDaySwapped ? ' <span class="badge badge-indigo">Swapped</span>' : ''}</h2>
               <p class="card-subtitle">${escapeHtml(day.warmup)}</p>
             </div>
             <div class="swap-day-actions">
-              <button class="btn-secondary btn-compact" onclick="openSwapDayModal('${day.slotId}')">&#8644; Swap Day</button>
+              <button class="btn-secondary btn-compact" onclick="openSwapDayModal('${day.slotId}')">&#8644; Swap Routine</button>
               ${resetDayBtnHtml}
             </div>
           </div>
@@ -3066,7 +3021,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       if (draft.mode === 'lifting') {
         const dayOptions = PROGRAM_DAYS.map((d) => {
           const eff = getEffectiveDay(d.id);
-          return `<option value="${d.id}" ${draft.dayId === d.id ? 'selected' : ''}>${escapeHtml(eff.shortName)}: ${escapeHtml(eff.title)}</option>`;
+          return `<option value="${d.id}" ${draft.dayId === d.id ? 'selected' : ''}>${escapeHtml(eff.title)}</option>`;
         }).join('');
 
         const exRowsHtml = draft.exercises.map((ex, idx) => `
@@ -3238,7 +3193,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
         let dayTitle = 'Custom Lifting Session';
         if (draft.dayId && draft.dayId !== 'custom') {
           const day = getEffectiveDay(draft.dayId);
-          dayTitle = `${day.shortName}: ${day.title}`;
+          dayTitle = day.title;
         }
 
         state.history.unshift({
@@ -3607,7 +3562,7 @@ create policy "Allow user_key read/write" on public.the_process_state for all us
       parts.push(`[TODAY'S COMPLETED CARDIO & SAUNA SESSIONS]\n${todaysCardioText}`);
 
       if (activeSetRowsExist || todaysCompletedWorkouts.length === 0) {
-        parts.push(`[CURRENTLY OPEN WORKOUT SCREEN: ${day.shortName} - ${day.title}]${activeNote ? `\n  Draft Session Note: "${activeNote}"` : ''}\n${activeLines}`);
+        parts.push(`[CURRENTLY OPEN WORKOUT SCREEN: ${day.title}]${activeNote ? `\n  Draft Session Note: "${activeNote}"` : ''}\n${activeLines}`);
       }
 
       if (olderWorkouts) {
@@ -3667,7 +3622,7 @@ EFFORT RATING SCALE (1 TO 5 — USE WHEN REFERENCING WORKOUTS):
 
 ADDITIONAL COACHING KNOWLEDGE (USE ONLY WHEN RELEVANT TO THE QUESTION OR DURING AN EXPLICIT ANALYSIS):
 - 45-Minute Density Guardrail: Flag systemic fatigue if duration >50–55 mins or 4+ lifts hit 5/5 redline in one session.
-- Cardio, Sauna & Leg Interference: Account for post-lift sauna hydration/recovery and lower-body cardio overlap within 24–48h of Day 3 (Legs).
+- Cardio, Sauna & Leg Interference: Account for post-lift sauna hydration/recovery and lower-body cardio overlap within 24–48h of Legs.
 
 ATHLETE DATA LOGS (REFERENCE ONLY WHEN RELEVANT OR ASKED):
 ${context}`;
@@ -3789,13 +3744,34 @@ ${context}`;
         if (btn) btn.classList.toggle('active', t === tabName);
       });
 
+      const mainEl = document.getElementById('appMain');
+      if (mainEl) mainEl.scrollTop = 0;
+
       if (tabName === 'cardio') renderCardioTab();
       else if (tabName === 'progress') renderProgressTab();
       else if (tabName === 'coach') renderCoachTab();
       else renderWorkoutTab();
     }
 
+    function snapViewportToEdges() {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+      if (window.visualViewport) {
+        document.body.style.height = `${window.visualViewport.height}px`;
+      }
+    }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', snapViewportToEdges);
+      window.visualViewport.addEventListener('scroll', snapViewportToEdges);
+    }
+    window.addEventListener('focusout', () => {
+      setTimeout(snapViewportToEdges, 60);
+    });
+
     window.addEventListener('DOMContentLoaded', async () => {
+      snapViewportToEdges();
       loadState();
       applyUrlBootstrapParams();
       updateSyncPillUI();
