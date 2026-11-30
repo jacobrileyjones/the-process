@@ -2676,8 +2676,21 @@
       triggerToast(`Set to Week ${val}`);
     }
 
+    function getWorkoutMuscleGroup(dayOrId) {
+      const id = typeof dayOrId === 'string' ? dayOrId : (dayOrId?.slotId || dayOrId?.id || '');
+      if (id === 'day1') return 'push';
+      if (id === 'day2') return 'pull';
+      if (id === 'day3') return 'legs';
+      if (id === 'day4') return 'chest_arms';
+      if (id === 'day5') return 'back_arms';
+      return 'general';
+    }
+
     function getCoachRoutineGuidance(day) {
       const recentWorkouts = state.history.slice(0, 2);
+      const lastWorkout = recentWorkouts[0] || null;
+      const targetGroup = getWorkoutMuscleGroup(day);
+
       let redlineHits = 0;
       recentWorkouts.forEach((w) => {
         (w.exercises || []).forEach((e) => {
@@ -2685,20 +2698,54 @@
         });
       });
 
+      let lastAvgEffort = 0;
+      let lastRedlines = 0;
+      if (lastWorkout && Array.isArray(lastWorkout.exercises) && lastWorkout.exercises.length > 0) {
+        const sumEff = lastWorkout.exercises.reduce((s, e) => s + (Number(e.effort) || 3), 0);
+        lastAvgEffort = sumEff / lastWorkout.exercises.length;
+        lastRedlines = lastWorkout.exercises.filter((e) => Number(e.effort) >= 5).length;
+      }
+
+      const lastGroup = lastWorkout ? getWorkoutMuscleGroup(lastWorkout.dayId) : '';
+      const isFreshOppositeGroup =
+        (lastGroup === 'push' && (targetGroup === 'pull' || targetGroup === 'legs')) ||
+        (lastGroup === 'pull' && (targetGroup === 'push' || targetGroup === 'legs')) ||
+        (lastGroup === 'legs' && targetGroup !== 'legs');
+
       const recentLegCardioSec = state.cardioLogs
         .slice(0, 4)
         .filter((c) => ['Running', 'Stair Stepper', 'Biking', 'Treadmill Walk'].includes(c.type))
         .reduce((sum, c) => sum + (Number(c.durationSeconds) || 0), 0);
 
+      // 1. Bounce-Back Boost: User followed recovery advice and went lighter (avg effort <= 3.1, zero 5/5 sets) last session
+      if (lastWorkout && lastAvgEffort > 0 && lastAvgEffort <= 3.1 && lastRedlines === 0) {
+        return {
+          modeClass: 'heavy',
+          badgeClass: 'badge-emerald',
+          badgeText: 'Recharged • Push Heavy Today',
+          detail: `Coach Chad: Great discipline pacing your last workout (${lastWorkout.dayTitle} at ${lastAvgEffort.toFixed(1)}/5 effort). Your body is recovered and primed—aim to add 2.5–5 lbs or 1–2 extra reps on your main lifts today (Effort 4/5).`
+        };
+      }
+
+      // 2. High Systemic Redline Fatigue (>= 4 max-effort sets across last 2 workouts)
       if (redlineHits >= 4) {
+        if (isFreshOppositeGroup) {
+          return {
+            modeClass: 'hypertrophy',
+            badgeClass: 'badge-sky',
+            badgeText: 'Steady Effort 3–4/5 • Fresh Muscles',
+            detail: `Coach Chad: You hit ${redlineHits} max-effort (5/5) sets recently, so avoid going to absolute failure—but since ${day.pillLabel} trains fresh muscles after ${lastWorkout.dayTitle}, you can still work hard at a solid Effort 3–4/5 with 1–2 clean reps left in the tank.`
+          };
+        }
         return {
           modeClass: 'pullback',
           badgeClass: 'badge-amber',
           badgeText: 'Pull Back • Keep Effort Around 3/5',
-          detail: `Coach Chad: You pushed ${redlineHits} exercises to max effort (5/5) over your last two workouts. Stick with your current weights today and stop each set feeling like you still have 2 solid reps left so your body can recover.`
+          detail: `Coach Chad: You pushed ${redlineHits} exercises to max effort (5/5) over your last two workouts. Stick with your current weights today and stop each set feeling like you still have 2 solid reps left so your body can recover—then you'll be ready to push heavy next session.`
         };
       }
 
+      // 3. Lower-Body Cardio Fatigue Check on Leg Day
       if (day.isLegDay && recentLegCardioSec >= 3000) {
         return {
           modeClass: 'pullback',
@@ -2708,6 +2755,7 @@
         };
       }
 
+      // 4. Second Upper-Body Exposure (Day 4 Chest/Arms & Day 5 Back/Arms)
       if (day.id === 'day4' || day.id === 'day5') {
         return {
           modeClass: 'hypertrophy',
@@ -2717,6 +2765,7 @@
         };
       }
 
+      // 5. Standard Strength / Progressive Overload Day (Day 1 Push, Day 2 Pull, Day 3 Legs)
       return {
         modeClass: 'heavy',
         badgeClass: 'badge-emerald',
@@ -4292,6 +4341,3 @@ ${context}`;
   </script>
 </body>
 </html>
-```
-
-I updated `index.html` to replace the "RIR" and "CNS" jargon with straightforward guidance tied directly to your 1–5 Effort scale (e.g., **Push Heavy • Aim to Level Up**, **Controlled Pace • Effort 3–4/5**, and **Pull Back • Keep Effort Around 3/5**), explaining clearly how many reps to leave in the tank on each day.
