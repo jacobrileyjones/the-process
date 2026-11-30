@@ -854,6 +854,22 @@
       margin-left: 24px;
     }
 
+    .chat-meta {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .chat-bubble.user .chat-meta {
+      color: #6ee7b7;
+      opacity: 0.85;
+    }
+
     /* Bottom Navigation anchored inside flex shell */
     .bottom-nav {
       flex-shrink: 0;
@@ -1407,6 +1423,7 @@
       coachMessages: [
         {
           role: 'chad',
+          timestamp: 'Today',
           text: 'Welcome to THE PROCESS. Log your sets, rate effort 1–5, swap a machine or routine whenever needed, and tap Analyze Date to pick any day you want reviewed.'
         }
       ]
@@ -1442,6 +1459,13 @@
       const d = parseIsoDateLocal(isoStr);
       const now = new Date();
       const datePart = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const timePart = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `${datePart} • ${timePart}`;
+    }
+
+    function formatNowChatTimestamp() {
+      const now = new Date();
+      const datePart = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const timePart = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
       return `${datePart} • ${timePart}`;
     }
@@ -4254,7 +4278,7 @@
       if (!text) return;
       if (!customPrompt && input) input.value = '';
 
-      state.coachMessages.push({ role: 'user', text });
+      state.coachMessages.push({ role: 'user', timestamp: formatNowChatTimestamp(), text });
       saveState();
       renderCoachTab();
 
@@ -4283,31 +4307,66 @@ ${context}`;
 
       if (!state.geminiApiKey) {
         const fallback = `Coach Chad (Offline Mode): Add your free Gemini API key above for live AI coaching. Based on your ${getEffectiveDay(state.selectedDayId).title} log, bump weight next time on any exercise rated 1–2/5 effort with clean reps, and hold weight on any 5/5 max-effort sets.`;
-        state.coachMessages.push({ role: 'chad', text: fallback });
+        state.coachMessages.push({ role: 'chad', timestamp: formatNowChatTimestamp(), text: fallback });
         saveState();
         renderCoachTab();
         return;
       }
 
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`;
-        const recentTurns = state.coachMessages.slice(-8).map((m) => ({
+      // Show temporary thinking bubble while waiting on Gemini
+      state.coachMessages.push({ role: 'chad', timestamp: formatNowChatTimestamp(), text: 'Coach Chad is reviewing your numbers...' });
+      renderCoachTab();
+
+      const modelsToTry = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      const recentTurns = state.coachMessages
+        .slice(0, -1) // exclude the temporary thinking bubble
+        .slice(-8)
+        .map((m) => ({
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.text }]
         }));
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: recentTurns
-          })
+
+      let finalReply = '';
+      let lastErrorMsg = '';
+
+      for (const modelName of modelsToTry) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(state.geminiApiKey.trim())}`;
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: recentTurns
+            })
+          });
+          const data = await resp.json();
+          if (!resp.ok || data?.error) {
+            lastErrorMsg = data?.error?.message || `HTTP ${resp.status}`;
+            continue;
+          }
+          const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (candidateText) {
+            finalReply = candidateText;
+            break;
+          }
+          const finishReason = data?.candidates?.[0]?.finishReason;
+          lastErrorMsg = finishReason ? `Model stopped (${finishReason})` : 'Empty response payload';
+        } catch (err) {
+          lastErrorMsg = String(err?.message || err);
+        }
+      }
+
+      // Replace temporary thinking bubble with final reply or clear diagnostic message
+      state.coachMessages.pop();
+      if (finalReply) {
+        state.coachMessages.push({ role: 'chad', timestamp: formatNowChatTimestamp(), text: finalReply });
+      } else {
+        state.coachMessages.push({
+          role: 'chad',
+          timestamp: formatNowChatTimestamp(),
+          text: `Could not get a Gemini reply (${lastErrorMsg || 'unknown error'}). Try re-pasting your Gemini API key above and tapping Save.`
         });
-        const data = await resp.json();
-        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response received from Gemini.';
-        state.coachMessages.push({ role: 'chad', text: reply });
-      } catch (err) {
-        state.coachMessages.push({ role: 'chad', text: 'Could not reach Gemini API right now. Check your API key or connection and try again.' });
       }
 
       saveState();
@@ -4315,9 +4374,19 @@ ${context}`;
     }
 
     function renderCoachTab() {
-      const bubblesHtml = state.coachMessages.map((m) => `
-        <div class="chat-bubble ${m.role === 'user' ? 'user' : 'chad'}">${escapeHtml(m.text)}</div>
-      `).join('');
+      const bubblesHtml = state.coachMessages.map((m) => {
+        const senderLabel = m.role === 'user' ? 'You' : 'Coach Chad';
+        const tsHtml = m.timestamp ? `<span>${escapeHtml(m.timestamp)}</span>` : '';
+        return `
+          <div class="chat-bubble ${m.role === 'user' ? 'user' : 'chad'}">
+            <div class="chat-meta">
+              <span>${senderLabel}</span>
+              ${tsHtml}
+            </div>
+            <div>${escapeHtml(m.text)}</div>
+          </div>
+        `;
+      }).join('');
 
       const html = `
         <div class="card">
