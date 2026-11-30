@@ -827,11 +827,47 @@
     .chat-list {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       margin-bottom: 12px;
       max-height: 360px;
       overflow-y: auto;
       padding-right: 2px;
+    }
+
+    .chat-bubble {
+      border-radius: 14px;
+      padding: 9px 12px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .chat-bubble.chad {
+      background: var(--bg-card-inner);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+    }
+
+    .chat-bubble.user {
+      background: var(--emerald-soft);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #ecfdf5;
+      margin-left: 24px;
+    }
+
+    .chat-meta {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .chat-body {
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .chat-bubble {
@@ -4377,15 +4413,7 @@ ${context}`;
       const bubblesHtml = state.coachMessages.map((m) => {
         const senderLabel = m.role === 'user' ? 'You' : 'Coach Chad';
         const tsHtml = m.timestamp ? `<span>${escapeHtml(m.timestamp)}</span>` : '';
-        return `
-          <div class="chat-bubble ${m.role === 'user' ? 'user' : 'chad'}">
-            <div class="chat-meta">
-              <span>${senderLabel}</span>
-              ${tsHtml}
-            </div>
-            <div>${escapeHtml(m.text)}</div>
-          </div>
-        `;
+        return `<div class="chat-bubble ${m.role === 'user' ? 'user' : 'chad'}"><div class="chat-meta"><span>${senderLabel}</span>${tsHtml}</div><div class="chat-body">${escapeHtml(m.text)}</div></div>`;
       }).join('');
 
       const html = `
