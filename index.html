@@ -3323,6 +3323,34 @@
       return getLocalIsoDate();
     }
 
+    function getEntrySortTimestamp(entry) {
+      const isoDate = getEntryIsoDate(entry);
+      const baseDate = parseIsoDateLocal(isoDate);
+      const dateStr = String(entry?.date || '');
+      if (dateStr.includes('•')) {
+        const timePart = dateStr.split('•')[1].trim();
+        const match = timePart.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+        if (match) {
+          let hrs = parseInt(match[1], 10);
+          const mins = parseInt(match[2], 10);
+          const meridiem = match[3].toUpperCase();
+          if (meridiem === 'PM' && hrs < 12) hrs += 12;
+          if (meridiem === 'AM' && hrs === 12) hrs = 0;
+          baseDate.setHours(hrs, mins, 0, 0);
+          return baseDate.getTime();
+        }
+      }
+      const idMatch = String(entry?.id || '').match(/^[hc]_(\d{10,})$/);
+      if (idMatch) {
+        const idMs = Number(idMatch[1]);
+        const idDate = new Date(idMs);
+        baseDate.setHours(idDate.getHours(), idDate.getMinutes(), idDate.getSeconds(), idDate.getMilliseconds());
+        return baseDate.getTime();
+      }
+      baseDate.setHours(12, 0, 0, 0);
+      return baseDate.getTime();
+    }
+
     function toggleHistoryDetails(workoutId) {
       state.expandedHistory[workoutId] = !state.expandedHistory[workoutId];
       saveState(true);
@@ -3809,7 +3837,7 @@
         `
         : '';
 
-      const workoutsHtml = filteredWorkouts.map((w) => {
+      const renderWorkoutCardHtml = (w) => {
         const isExpanded = Boolean(state.expandedHistory && state.expandedHistory[w.id]);
 
         const detailRowsHtml = (w.exercises || []).map((ex) => {
@@ -3851,9 +3879,9 @@
             ` : ''}
           </div>
         `;
-      }).join('');
+      };
 
-      const cardioHtml = filteredCardio.map((item) => `
+      const renderCardioCardHtml = (item) => `
         <div class="card">
           <div class="card-header-row">
             <div>
@@ -3868,9 +3896,18 @@
           </div>
           ${item.notes ? `<p class="card-subtitle" style="margin-top:6px;">${escapeHtml(item.notes)}</p>` : ''}
         </div>
-      `).join('');
+      `;
 
-      const emptyMsgHtml = (filteredWorkouts.length === 0 && filteredCardio.length === 0)
+      const unifiedFeed = [
+        ...filteredWorkouts.map((w) => ({ kind: 'workout', item: w, ts: getEntrySortTimestamp(w) })),
+        ...filteredCardio.map((c) => ({ kind: 'cardio', item: c, ts: getEntrySortTimestamp(c) }))
+      ].sort((a, b) => b.ts - a.ts);
+
+      const feedHtml = unifiedFeed.map((entry) =>
+        entry.kind === 'workout' ? renderWorkoutCardHtml(entry.item) : renderCardioCardHtml(entry.item)
+      ).join('');
+
+      const emptyMsgHtml = unifiedFeed.length === 0
         ? `<div class="card"><p class="card-subtitle">No sessions logged${filterIso ? ` on ${escapeHtml(formatShortDateFromIso(filterIso))}` : ' yet'}.</p></div>`
         : '';
 
@@ -3897,8 +3934,7 @@
         </button>
 
         ${filterBannerHtml}
-        ${workoutsHtml}
-        ${cardioHtml}
+        ${feedHtml}
         ${emptyMsgHtml}
       `;
 
