@@ -232,6 +232,16 @@
       color: var(--text-primary);
     }
 
+    .day-pill.completed:not(.active) {
+      background: rgba(16, 185, 129, 0.06);
+      border-color: rgba(16, 185, 129, 0.36);
+      color: #cbd5e1;
+    }
+
+    .day-pill.completed .day-pill-num {
+      color: var(--emerald);
+    }
+
     .day-pill-num {
       display: block;
       font-size: 10px;
@@ -2648,6 +2658,27 @@
       return `W${weekNum} D${dayNum}`;
     }
 
+    function isDayCompletedInCurrentWeek(dayId) {
+      const weekNum = Math.max(1, Math.floor(Number(state.currentWeek) || 2));
+      const wdBadge = getWeekDayBadge(dayId);
+      const prefix = `${wdBadge} •`;
+
+      // Direct match on logged workout title for current week (e.g., "W2 D1 • Push...")
+      const directMatch = (state.history || []).some((w) =>
+        String(w.dayTitle || '').startsWith(prefix)
+      );
+      if (directMatch) return true;
+
+      // Also check workouts logged within the last 6 days if we're in the middle of the current week
+      const idx = PROGRAM_DAYS.findIndex((d) => d.id === dayId);
+      const nextIdx = PROGRAM_DAYS.findIndex((d) => d.id === getNextScheduledDayId());
+      if (idx >= 0 && nextIdx > idx) {
+        const recentSlice = (state.history || []).slice(0, nextIdx);
+        return recentSlice.some((w) => w.dayId === dayId && !/^W\d+\s+D\d+/.test(String(w.dayTitle || '')));
+      }
+      return false;
+    }
+
     function openEditWeekModal() {
       const currWeek = Math.max(1, Math.floor(Number(state.currentWeek) || 2));
       openModal(`
@@ -2893,12 +2924,14 @@
 
       const dayPillsHtml = PROGRAM_DAYS.map((d) => {
         const active = d.id === state.selectedDayId ? 'active' : '';
+        const completed = isDayCompletedInCurrentWeek(d.id) ? 'completed' : '';
         const eff = getEffectiveDay(d.id);
         const label = eff.isDaySwapped ? `${eff.pillLabel}*` : eff.pillLabel;
         const wdLabel = getWeekDayBadge(d.id);
+        const prefixCheck = completed ? '&#10003; ' : '';
         return `
-          <button type="button" class="day-pill ${active}" onclick="selectDay('${d.id}')">
-            <span class="day-pill-num">${escapeHtml(wdLabel)}</span>
+          <button type="button" class="day-pill ${active} ${completed}" onclick="selectDay('${d.id}')">
+            <span class="day-pill-num">${prefixCheck}${escapeHtml(wdLabel)}</span>
             <span class="day-pill-name">${escapeHtml(label)}</span>
           </button>
         `;
