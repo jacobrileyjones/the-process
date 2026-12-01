@@ -870,37 +870,6 @@
       word-break: break-word;
     }
 
-    .chat-bubble {
-      border-radius: 14px;
-      padding: 10px 12px;
-      font-size: 13px;
-      white-space: pre-wrap;
-    }
-
-    .chat-bubble.chad {
-      background: var(--bg-card-inner);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-primary);
-    }
-
-    .chat-bubble.user {
-      background: var(--emerald-soft);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      color: #ecfdf5;
-      margin-left: 24px;
-    }
-
-    .chat-meta {
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-
     .chat-bubble.user .chat-meta {
       color: #6ee7b7;
       opacity: 0.85;
@@ -3398,24 +3367,26 @@
 
     function renderCardioTab() {
       const todayIso = getLocalIsoDate();
-      const logsHtml = state.cardioLogs.length === 0
-        ? `<div class="card"><p class="card-subtitle">No cardio or sauna sessions logged yet.</p></div>`
-        : state.cardioLogs.map((item) => `
-          <div class="card">
+      const latestItem = (state.cardioLogs || [])[0] || null;
+      const lastLoggedHtml = latestItem
+        ? `
+          <div class="card" style="border-color:rgba(56,189,248,0.32);background:rgba(56,189,248,0.06);">
+            <div style="font-size:10px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--sky);margin-bottom:4px;">Last Logged Session</div>
             <div class="card-header-row">
               <div>
-                <h3 class="card-title">${escapeHtml(item.type)}</h3>
-                <p class="card-subtitle">${escapeHtml(item.date)} • ${escapeHtml(item.environment)} • ${escapeHtml(item.durationFormatted)}${item.distance > 0 ? ` • ${item.distance} ${escapeHtml(item.unit)}` : ''}</p>
+                <h3 class="card-title">${escapeHtml(latestItem.type)}</h3>
+                <p class="card-subtitle">${escapeHtml(latestItem.date)} • ${escapeHtml(latestItem.environment)} • ${escapeHtml(latestItem.durationFormatted)}${latestItem.distance > 0 ? ` • ${latestItem.distance} ${escapeHtml(latestItem.unit)}` : ''}</p>
               </div>
-              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                <span class="badge badge-emerald">${escapeHtml(item.paceDisplay)}</span>
-                <button type="button" class="btn-secondary btn-compact" onclick="openEditCardioModal('${item.id}')" title="Edit entry">Edit</button>
-                <button type="button" class="btn-danger" onclick="deleteCardioLog('${item.id}')" title="Delete entry">Delete</button>
-              </div>
+              <span class="badge badge-sky">${escapeHtml(latestItem.paceDisplay)}</span>
             </div>
-            ${item.notes ? `<p class="card-subtitle" style="margin-top:8px;">${escapeHtml(item.notes)}</p>` : ''}
+            ${latestItem.notes ? `<p class="card-subtitle" style="margin-top:6px;">${escapeHtml(latestItem.notes)}</p>` : ''}
+            <div style="display:flex;gap:8px;margin-top:10px;">
+              <button type="button" class="btn-secondary btn-compact" onclick="openEditCardioModal('${latestItem.id}')">Edit Last Entry</button>
+              <button type="button" class="btn-secondary btn-compact" onclick="switchTab('progress')">View All in Progress &#8594;</button>
+            </div>
           </div>
-        `).join('');
+        `
+        : '';
 
       const html = `
         <div class="card">
@@ -3476,7 +3447,7 @@
           </form>
         </div>
 
-        ${logsHtml}
+        ${lastLoggedHtml}
       `;
 
       document.getElementById('appMain').innerHTML = html;
