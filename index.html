@@ -978,10 +978,10 @@
             <span id="cloudSyncText">Local</span>
           </button>
 
-          <button id="headerSessionPill" type="button" class="status-pill" onclick="toggleWorkoutTimer()" title="Tap to start or pause workout session">
+          <div id="headerSessionPill" class="status-pill" style="cursor:default;" title="Session status indicator">
             <span class="status-dot"></span>
             <span id="headerSessionText">Ready</span>
-          </button>
+          </div>
         </div>
       </div>
     </header>
@@ -2359,16 +2359,9 @@
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId];
       if (!rows || !rows[setIndex]) return;
-      const nextDone = !rows[setIndex].done;
-      rows[setIndex].done = nextDone;
+      rows[setIndex].done = !rows[setIndex].done;
 
-      if (nextDone && !state.stopwatchRunning) {
-        const baseSec = Math.max(0, Math.floor(Number(state.stopwatchSeconds) || 0));
-        state.stopwatchStartTimestamp = Date.now() - (baseSec * 1000);
-        state.stopwatchRunning = true;
-      }
       saveState();
-      updateTimerUI();
       renderWorkoutTab();
     }
 
@@ -2387,6 +2380,29 @@
       renderWorkoutTab();
     }
 
+    function confirmRemoveSet(dayId, exId, setIndex) {
+      ensureDayInitialized(dayId);
+      const rows = state.setsByDay[dayId][exId] || [];
+      if (rows.length <= 1 || !rows[setIndex]) return;
+      const targetRow = rows[setIndex];
+      const ex = findExerciseDefinition(exId);
+      const exName = ex ? getExerciseName(ex) : 'this exercise';
+
+      openModal(`
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:15px;font-weight:900;">Remove Set #${setIndex + 1}?</h3>
+          <button type="button" class="icon-btn" onclick="closeModal()">&#10005;</button>
+        </div>
+        <p style="font-size:12px;color:var(--text-secondary);margin:0 0 14px 0;">
+          Remove <strong>Set #${setIndex + 1} (${escapeHtml(String(targetRow.weight))} lbs &times; ${escapeHtml(String(targetRow.reps))} reps)</strong> from <strong>${escapeHtml(exName)}</strong>?
+        </p>
+        <div class="grid-2">
+          <button type="button" class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button type="button" class="btn-danger" style="padding:10px 14px;font-size:13px;border-radius:12px;" onclick="closeModal();removeSetFromExercise('${dayId}', '${exId}', ${setIndex});">Remove Set</button>
+        </div>
+      `);
+    }
+
     function removeSetFromExercise(dayId, exId, setIndex) {
       ensureDayInitialized(dayId);
       const rows = state.setsByDay[dayId][exId] || [];
@@ -2396,6 +2412,7 @@
       state.setsByDay[dayId][exId] = rows;
       saveState();
       renderWorkoutTab();
+      triggerToast('Removed set');
     }
 
     function setEffortRating(exId, rating) {
@@ -3008,7 +3025,7 @@
             </td>
             <td>
               ${rows.length > 1
-                ? `<button type="button" class="remove-set-btn" onclick="removeSetFromExercise('${day.id}', '${ex.id}', ${idx})" aria-label="Remove set ${idx + 1}" title="Remove set">&#10005;</button>`
+                ? `<button type="button" class="remove-set-btn" onclick="confirmRemoveSet('${day.id}', '${ex.id}', ${idx})" aria-label="Remove set ${idx + 1}" title="Remove set">&#10005;</button>`
                 : ''}
             </td>
           </tr>
