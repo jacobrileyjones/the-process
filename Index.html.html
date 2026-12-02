@@ -2276,7 +2276,7 @@
       });
       if (hasExplicitMatch) return true;
 
-      // 2. Fallback for untagged legacy workouts logged earlier in the current cycle
+      // 2. Fallback for workouts logged earlier in the current cycle (untagged or still carrying previous week's tag)
       const currWeekTagged = history
         .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
         .filter(x => x.parsed && x.parsed.week === state.currentWeek);
@@ -2284,19 +2284,20 @@
       if (currWeekTagged.length > 0) {
         const maxTaggedDay = Math.max(...currWeekTagged.map(x => x.parsed.dayNum));
         const maxTaggedTs = Math.max(...currWeekTagged.map(x => Number(x.w.timestamp) || 0));
-        const prevWeekTagged = history
+        const prevWeekLaterDays = history
           .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
-          .filter(x => x.parsed && x.parsed.week === state.currentWeek - 1);
-        const prevWeekMaxTs = prevWeekTagged.length
-          ? Math.max(...prevWeekTagged.map(x => Number(x.w.timestamp) || 0))
+          .filter(x => x.parsed && x.parsed.week === state.currentWeek - 1 && x.parsed.dayNum > dayNum);
+        const prevWeekBoundaryTs = prevWeekLaterDays.length
+          ? Math.max(...prevWeekLaterDays.map(x => Number(x.w.timestamp) || 0))
           : 0;
 
         if (dayNum < maxTaggedDay && maxTaggedTs > 0) {
           return history.some(w => {
-            if (parseWorkoutWeekDay(w)) return false;
+            const wParsed = parseWorkoutWeekDay(w);
+            if (wParsed && wParsed.week !== state.currentWeek - 1) return false;
             if (inferWorkoutDayId(w) !== dayId) return false;
             const ts = Number(w.timestamp) || 0;
-            return ts > prevWeekMaxTs && ts <= maxTaggedTs && (maxTaggedTs - ts) <= 7 * 86400000;
+            return ts > prevWeekBoundaryTs && ts <= maxTaggedTs && (maxTaggedTs - ts) <= 7 * 86400000;
           });
         }
       }
