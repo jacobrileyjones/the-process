@@ -1424,23 +1424,26 @@
     async function pullStateFromCloud(silent = true) {
       if (!cloudConfig.url || !cloudConfig.anonKey) {
         updateCloudHeaderUI('Local', false);
+        if (!silent) showToast('Enter Supabase URL and Key first');
         return;
       }
       try {
         updateCloudHeaderUI('Syncing...', true);
-        const endpoint = `${cloudConfig.url.replace(/\/$/, '')}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(cloudConfig.userKey || 'default_athlete')}&select=payload,updated_at`;
+        const cleanUrl = cloudConfig.url.trim().replace(/\/+$/, '');
+        const cleanUser = (cloudConfig.userKey || 'default_athlete').trim() || 'default_athlete';
+        const endpoint = `${cleanUrl}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(cleanUser)}&select=payload,updated_at`;
         const res = await fetch(endpoint, {
           headers: {
-            apikey: cloudConfig.anonKey,
-            Authorization: `Bearer ${cloudConfig.anonKey}`
+            apikey: cloudConfig.anonKey.trim(),
+            Authorization: `Bearer ${cloudConfig.anonKey.trim()}`
           }
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rows = await res.json();
         if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
           const remote = rows[0].payload;
-          const localCount = (state.history?.length || 0) + (state.cardioLogs?.length || 0);
-          const remoteCount = (remote.history?.length || 0) + (remote.cardioLogs?.length || 0);
+          const localCount = (state.history?.length || 0) + (state.cardioLogs?.length || 0) + (state.weightLogs?.length || 0);
+          const remoteCount = (remote.history?.length || 0) + (remote.cardioLogs?.length || 0) + (remote.weightLogs?.length || 0);
           const preserveApiKey = state.geminiApiKey;
 
           // Prevent empty cloud row from wiping real local logs
@@ -1454,21 +1457,47 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             renderCurrentTab();
           }
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast(`Pulled ${remote.history?.length || 0} workouts & ${remote.cardioLogs?.length || 0} cardio logs!`);
         } else if ((state.history?.length || 0) + (state.cardioLogs?.length || 0) > 0) {
           await pushStateToCloud(true);
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast('Uploaded local data to Cloud');
+        } else {
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast(`Connected, but no saved row for "${cleanUser}"`);
         }
-        updateCloudHeaderUI('Cloud', true);
-        if (!silent) showToast('Synced with Supabase Cloud');
       } catch (err) {
         console.warn('Cloud pull error:', err);
         updateCloudHeaderUI('Cloud Err', false);
-        if (!silent) showToast('Cloud sync failed — check keys');
+        if (!silent) showToast(`Cloud pull failed (${err.message || 'check URL/Key'})`);
       }
     }
 
     async function pushStateToCloud(silent = true) {
       if (!cloudConfig.url || !cloudConfig.anonKey) return;
       try {
+        const localCount = (state.history?.length || 0) + (state.cardioLogs?.length || 0) + (state.weightLogs?.length || 0);
+        if (localCount === 0) {
+          const checkUrl = `${cloudConfig.url.replace(/\/$/, '')}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(cloudConfig.userKey || 'default_athlete')}&select=payload`;
+          const checkRes = await fetch(checkUrl, {
+            headers: {
+              apikey: cloudConfig.anonKey,
+              Authorization: `Bearer ${cloudConfig.anonKey}`
+            }
+          });
+          if (checkRes.ok) {
+            const existing = await checkRes.json();
+            const remotePayload = existing?.[0]?.payload;
+            const remoteCount = (remotePayload?.history?.length || 0) + (remotePayload?.cardioLogs?.length || 0) + (remotePayload?.weightLogs?.length || 0);
+            if (remoteCount > 0) {
+              console.warn('Blocked empty local state from overwriting cloud data.');
+              if (!silent) showToast('Cloud has saved data — tap Pull Latest first');
+              return;
+            }
+          }
+        }
+
         const endpoint = `${cloudConfig.url.replace(/\/$/, '')}/rest/v1/the_process_state?on_conflict=user_key`;
         const res = await fetch(endpoint, {
           method: 'POST',
@@ -1517,7 +1546,7 @@
           </div>
           <div class="grid grid-cols-2 gap-2 pt-1">
             <button class="btn-primary w-full" onclick="saveCloudSettings()">Save & Push</button>
-            <button class="btn-secondary w-full" onclick="pullStateFromCloud(false)">Pull Latest</button>
+            <button class="btn-secondary w-full" onclick="pullLatestFromModal()">Pull Latest</button>
           </div>
           ${hasCloud ? `
             <div class="grid grid-cols-2 gap-2 pt-1">
@@ -1539,6 +1568,23 @@
       localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
       closeModal();
       pushStateToCloud(false);
+    }
+
+    async function pullLatestFromModal() {
+      const urlVal = (document.getElementById('sbUrlInput')?.value || cloudConfig.url || '').trim().replace(/\/+$/, '');
+      const keyVal = (document.getElementById('sbKeyInput')?.value || cloudConfig.anonKey || '').trim();
+      const userVal = (document.getElementById('sbUserInput')?.value || cloudConfig.userKey || 'default_athlete').trim() || 'default_athlete';
+      if (!urlVal || !keyVal) {
+        showToast('Enter your Supabase URL and Key first');
+        return;
+      }
+      cloudConfig.url = urlVal;
+      cloudConfig.anonKey = keyVal;
+      cloudConfig.userKey = userVal;
+      localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
+      showToast('Pulling from Supabase...');
+      closeModal();
+      await pullStateFromCloud(false);
     }
 
     function copySetupLink() {
