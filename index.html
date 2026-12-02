@@ -2440,6 +2440,7 @@
           <div class="set-row">
             <div class="set-num">${sIdx + 1}</div>
             <input
+              id="setInput_${day.id}_${ex.id}_${sIdx}_weight"
               type="number"
               inputmode="decimal"
               class="num-input"
@@ -2447,6 +2448,7 @@
               onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
             />
             <input
+              id="setInput_${day.id}_${ex.id}_${sIdx}_reps"
               type="number"
               inputmode="numeric"
               class="num-input"
@@ -2594,15 +2596,30 @@
       const sets = session.setsByExId[exId];
       if (!sets || !sets[setIdx]) return;
       const numVal = parseFloat(rawVal);
-      sets[setIdx][field] = isNaN(numVal) ? 0 : numVal;
+      const cleanVal = isNaN(numVal) ? 0 : numVal;
+      sets[setIdx][field] = cleanVal;
+
+      // Cascade updated weight or reps down to remaining unchecked sets for this exercise
+      for (let i = setIdx + 1; i < sets.length; i++) {
+        if (!sets[i].done) {
+          sets[i][field] = cleanVal;
+          const targetInput = document.getElementById(`setInput_${dayId}_${exId}_${i}_${field}`);
+          if (targetInput) {
+            targetInput.value = cleanVal;
+          }
+        }
+      }
 
       const exObj = session.exercises.find(e => e.id === exId);
       if (exObj) {
-        const key = exObj.name.trim().toLowerCase();
-        state.swapTargets[key] = {
+        const rawKey = exObj.name.trim().toLowerCase();
+        const canonKey = getCanonicalExerciseName(exObj.name).toLowerCase();
+        const targetPayload = {
           weight: sets[setIdx].weight,
           reps: sets[setIdx].reps
         };
+        state.swapTargets[rawKey] = targetPayload;
+        if (canonKey) state.swapTargets[canonKey] = targetPayload;
       }
       saveState();
     }
