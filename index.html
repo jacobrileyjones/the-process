@@ -1209,6 +1209,8 @@
       weightLogs: [],    // Daily body weight logs: [{ id, date, timestamp, weight }]
       exerciseAliases: {}, // { [sourceNameLower]: targetCanonicalName }
       selectedPrExercise: '',
+      prTabMode: 'lifting',
+      selectedPrCardioType: '',
       prSectionOpen: false,
       weightChartOpen: false,
       chatMessages: [
@@ -1286,6 +1288,166 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function escapeJsAttr(str) {
+      return String(str === null || str === undefined ? '' : str)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
+    }
+
+    function parseFlexibleDateAndTs(rawDate, rawTs, rawId) {
+      const now = new Date();
+      const idMatch = String(rawId || '').match(/(?:^|\D)(\d{13})(?:\D|$)/);
+      const idTs = idMatch ? Number(idMatch[1]) : 0;
+
+      if (rawTs !== undefined && rawTs !== null && rawTs !== '' && !isNaN(Number(rawTs)) && Number(rawTs) > 946684800000) {
+        const d = new Date(Number(rawTs));
+        if (!isNaN(d.getTime())) {
+          return { date: getLocalDateKey(d), timestamp: d.getTime() };
+        }
+      }
+
+      if (typeof rawTs === 'string' && rawTs.trim()) {
+        const parsed = Date.parse(rawTs);
+        if (!isNaN(parsed) && parsed > 946684800000) {
+          const d = new Date(parsed);
+          return { date: getLocalDateKey(d), timestamp: d.getTime() };
+        }
+      }
+
+      if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+        const cleanDate = rawDate.trim();
+        if (idTs > 946684800000 && getLocalDateKey(new Date(idTs)) === cleanDate) {
+          return { date: cleanDate, timestamp: idTs };
+        }
+        const [yy, mm, dd] = cleanDate.split('-').map(Number);
+        return { date: cleanDate, timestamp: new Date(yy, mm - 1, dd, 12, 0, 0).getTime() };
+      }
+
+      if (typeof rawDate === 'string' && rawDate.trim()) {
+        const months = {
+          jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+          jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
+        };
+        const m = rawDate.trim().match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?:,?\s*(\d{4}))?(?:\s*[•,\-]\s*(\d{1,2}):(\d{2})\s*(AM|PM))?/i);
+        if (m) {
+          const monIdx = months[m[1].slice(0, 3).toLowerCase()];
+          const dayNum = parseInt(m[2], 10);
+          if (monIdx !== undefined && dayNum >= 1 && dayNum <= 31) {
+            let yearNum = m[3] ? parseInt(m[3], 10) : now.getFullYear();
+            let hr = 12;
+            let min = 0;
+            if (m[4] && m[5]) {
+              hr = parseInt(m[4], 10);
+              min = parseInt(m[5], 10);
+              const ampm = (m[6] || '').toUpperCase();
+              if (ampm === 'PM' && hr < 12) hr += 12;
+              if (ampm === 'AM' && hr === 12) hr = 0;
+            }
+            let d = new Date(yearNum, monIdx, dayNum, hr, min, 0);
+            if (!m[3] && d.getTime() - now.getTime() > 45 * 86400000) {
+              d = new Date(yearNum - 1, monIdx, dayNum, hr, min, 0);
+            }
+            return { date: getLocalDateKey(d), timestamp: d.getTime() };
+          }
+        }
+
+        const fallbackParsed = Date.parse(rawDate.replace(/•/g, ' '));
+        if (!isNaN(fallbackParsed) && fallbackParsed > 946684800000) {
+          const d = new Date(fallbackParsed);
+          return { date: getLocalDateKey(d), timestamp: d.getTime() };
+        }
+      }
+
+      if (idTs > 946684800000) {
+        const d = new Date(idTs);
+        return { date: getLocalDateKey(d), timestamp: d.getTime() };
+      }
+
+      return { date: getLocalDateKey(now), timestamp: now.getTime() };
+    }
+
+    function normalizeState() {
+      const now = new Date();
+      if (!Array.isArray(state.history)) state.history = [];
+      if (!Array.isArray(state.cardioLogs)) state.cardioLogs = [];
+      if (!Array.isArray(state.weightLogs)) state.weightLogs = [];
+      if (!Array.isArray(state.chatMessages) || state.chatMessages.length === 0) {
+        state.chatMessages = [
+          {
+            role: 'assistant',
+            text: 'Coach Chad here. Ready to execute today’s session with clean form and smart progression. Tap any quick check-in below or ask me anything!',
+            timestamp: ''
+          }
+        ];
+      }
+      if (!state.activeSession || typeof state.activeSession !== 'object') state.activeSession = {};
+      if (!state.swapTargets || typeof state.swapTargets !== 'object') state.swapTargets = {};
+      if (!state.customSwaps || typeof state.customSwaps !== 'object') state.customSwaps = {};
+      if (!state.exerciseAliases || typeof state.exerciseAliases !== 'object') state.exerciseAliases = {};
+
+      if (!Number.isInteger(state.calendarYear) || state.calendarYear < 2020 || state.calendarYear > 2100) {
+        state.calendarYear = now.getFullYear();
+      }
+      if (!Number.isInteger(state.calendarMonth) || state.calendarMonth < 0 || state.calendarMonth > 11) {
+        state.calendarMonth = now.getMonth();
+      }
+
+      state.history = state.history.map((w, idx) => {
+        const parsed = parseFlexibleDateAndTs(w.date, w.timestamp, w.id);
+        const exercises = Array.isArray(w.exercises)
+          ? w.exercises
+          : (Array.isArray(w.lifts) ? w.lifts : []);
+        let computedSets = 0;
+        let computedVol = 0;
+        exercises.forEach(ex => {
+          (ex.sets || []).forEach(s => {
+            computedSets += 1;
+            computedVol += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+          });
+        });
+        const title = w.workoutTitle || w.dayLabel || w.title || w.name || w.dayTitle
+          || (w.dayId ? getBaseDayById(w.dayId).title : 'Lifting Session');
+        return {
+          ...w,
+          id: w.id || `wk_${parsed.timestamp}_${idx}`,
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          workoutTitle: title,
+          dayLabel: w.dayLabel || title,
+          durationSec: Number(w.durationSec) || parseDurationToSeconds(w.duration) || 0,
+          totalSets: Number(w.totalSets) || computedSets,
+          totalVolume: Math.round(Number(w.totalVolume) || computedVol),
+          exercises
+        };
+      });
+
+      state.cardioLogs = state.cardioLogs.map((c, idx) => {
+        const parsed = parseFlexibleDateAndTs(c.date, c.timestamp, c.id);
+        return {
+          ...c,
+          id: c.id || `cd_${parsed.timestamp}_${idx}`,
+          type: c.type || c.activity || 'Running',
+          location: c.location || c.environment || c.env || 'Inside',
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          durationSec: Number(c.durationSec) || parseDurationToSeconds(c.duration) || 0,
+          distance: Number(c.distance) || 0
+        };
+      });
+
+      state.weightLogs = state.weightLogs.map((wt, idx) => {
+        const parsed = parseFlexibleDateAndTs(wt.date, wt.timestamp, wt.id);
+        return {
+          ...wt,
+          id: wt.id || `wt_${parsed.timestamp}_${idx}`,
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          weight: Number(wt.weight) || 0
+        };
+      }).filter(wt => wt.weight > 0);
     }
 
     function formatClock(totalSeconds) {
@@ -1394,6 +1556,7 @@
       }
 
       parseSetupHashParams();
+      normalizeState();
     }
 
     function saveState(skipCloud = false) {
@@ -1449,11 +1612,12 @@
           // Prevent empty cloud row from wiping real local logs
           if (remoteCount === 0 && localCount > 0) {
             await pushStateToCloud(true);
-          } else if ((remote.lastUpdatedAt || 0) >= (state.lastUpdatedAt || 0) || localCount === 0) {
+          } else if (!silent || (remote.lastUpdatedAt || 0) >= (state.lastUpdatedAt || 0) || localCount === 0) {
             state = { ...state, ...remote };
             if (!state.geminiApiKey && preserveApiKey) {
               state.geminiApiKey = preserveApiKey;
             }
+            normalizeState();
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             renderCurrentTab();
           }
@@ -1808,24 +1972,116 @@
 
       const polyPoints = coords.map(c => `${c.x},${c.y}`).join(' ');
       const areaPoints = `${coords[0].x},${h - 4} ${polyPoints} ${coords[coords.length - 1].x},${h - 4}`;
+      const gradId = `sparkGrad_${strokeColor.replace(/[^a-zA-Z0-9]/g, '')}`;
       const circles = coords.map((c, idx) => {
         const isLast = idx === coords.length - 1;
-        return `<circle cx="${c.x}" cy="${c.y}" r="${isLast ? 4 : 2.8}" fill="${isLast ? '#34d399' : strokeColor}" stroke="#0b1120" stroke-width="1.5" />`;
+        return `<circle cx="${c.x}" cy="${c.y}" r="${isLast ? 4 : 2.8}" fill="${strokeColor}" stroke="#0b1120" stroke-width="1.5" />`;
       }).join('');
 
       return `
         <svg viewBox="0 0 ${w} ${h}" class="w-full h-16 overflow-visible">
           <defs>
-            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.32" />
               <stop offset="100%" stop-color="${strokeColor}" stop-opacity="0.0" />
             </linearGradient>
           </defs>
-          ${coords.length > 1 ? `<polygon points="${areaPoints}" fill="url(#sparkGrad)" />` : ''}
+          ${coords.length > 1 ? `<polygon points="${areaPoints}" fill="url(#${gradId})" />` : ''}
           ${coords.length > 1 ? `<polyline fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />` : ''}
           ${circles}
         </svg>
       `;
+    }
+
+    function getCardioPrStats(typeId) {
+      const meta = getCardioMeta(typeId);
+      const matching = (state.cardioLogs || [])
+        .filter(c => c.type === typeId)
+        .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+
+      const isLowerBetter = meta.paceMode === 'pace_mi' || meta.paceMode === 'pace_500m' || meta.paceMode === 'pace_100m';
+      const isHigherBetter = meta.paceMode === 'speed_mph' || meta.paceMode === 'floors_min';
+
+      let totalDurationSec = 0;
+      let longestDurationSec = 0;
+      let longestDurationDate = '';
+      let bestDistance = 0;
+      let bestDistanceDate = '';
+      let bestPaceMetric = null;
+      let bestPaceLabel = '';
+      let bestPaceDate = '';
+
+      const sessions = matching.map(c => {
+        const dur = Number(c.durationSec) || 0;
+        const dist = Number(c.distance) || 0;
+        totalDurationSec += dur;
+
+        if (dur > longestDurationSec) {
+          longestDurationSec = dur;
+          longestDurationDate = c.date;
+        }
+        if (dist > bestDistance) {
+          bestDistance = dist;
+          bestDistanceDate = c.date;
+        }
+
+        let metricVal = null;
+        if (dist > 0 && dur > 0) {
+          if (meta.paceMode === 'pace_mi') metricVal = dur / dist;
+          else if (meta.paceMode === 'pace_500m') metricVal = dur / (dist / 500);
+          else if (meta.paceMode === 'pace_100m') metricVal = dur / (dist / 100);
+          else if (meta.paceMode === 'speed_mph') metricVal = dist / (dur / 3600);
+          else if (meta.paceMode === 'floors_min') metricVal = dist / (dur / 60);
+
+          if (metricVal !== null && isFinite(metricVal)) {
+            const isBetter = bestPaceMetric === null
+              || (isLowerBetter && metricVal < bestPaceMetric)
+              || (isHigherBetter && metricVal > bestPaceMetric);
+            if (isBetter) {
+              bestPaceMetric = metricVal;
+              bestPaceLabel = computePaceLabel(typeId, dist, dur);
+              bestPaceDate = c.date;
+            }
+          }
+        }
+
+        return {
+          date: c.date,
+          timestamp: c.timestamp,
+          durationSec: dur,
+          distance: dist,
+          location: c.location || '',
+          paceLabel: dist > 0 ? computePaceLabel(typeId, dist, dur) : ''
+        };
+      });
+
+      const hasDistanceData = meta.unitType !== 'none' && sessions.some(s => s.distance > 0);
+      const sparkValues = sessions.slice(-10).map(s => {
+        if (hasDistanceData) return s.distance;
+        return Number((s.durationSec / 60).toFixed(1));
+      });
+      const sparkLabel = hasDistanceData
+        ? (meta.unitType === 'floors' ? 'Floors Climbed' : `Distance (${meta.shortUnit})`)
+        : 'Duration (min)';
+
+      return {
+        typeId,
+        meta,
+        sessions,
+        sessionsCount: sessions.length,
+        totalDurationSec,
+        longestDurationSec,
+        longestDurationDate,
+        bestDistance,
+        bestDistanceDate,
+        bestPaceMetric,
+        bestPaceLabel,
+        bestPaceDate,
+        isLowerBetter,
+        isHigherBetter,
+        sparkValues,
+        sparkLabel
+      };
     }
 
     function getAllLoggedExerciseNames() {
@@ -2096,7 +2352,7 @@
                   >i</button>
                   <button
                     class="px-1.5 h-5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[10px] font-bold text-emerald-300 flex items-center justify-center shrink-0"
-                    onclick="openExercisePrModal('${escapeHtml(ex.name).replace(/'/g, "\\'")}')"
+                    onclick="openExercisePrModal('${escapeJsAttr(ex.name)}')"
                     title="View PRs & History"
                   >📈 PR</button>
                 </div>
@@ -2372,7 +2628,7 @@
                 <option value="">Select matching lift...</option>
                 ${linkOptions}
               </select>
-              <button class="btn-secondary shrink-0" onclick="linkExerciseAlias('${escapeHtml(exerciseName).replace(/'/g, "\\'")}')">Link</button>
+              <button class="btn-secondary shrink-0" onclick="linkExerciseAlias('${escapeJsAttr(exerciseName)}')">Link</button>
             </div>
           </div>
         ` : ''}
@@ -2408,7 +2664,7 @@
       const swapButtonsHtml = allOptions.map(opt => `
         <button
           class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/60 text-sm font-semibold text-slate-100 flex items-center justify-between"
-          onclick="applyExerciseSwap('${dayId}', ${exIdx}, '${escapeHtml(opt).replace(/'/g, "\\'")}')"
+          onclick="applyExerciseSwap('${dayId}', ${exIdx}, '${escapeJsAttr(opt)}')"
         >
           <span>${escapeHtml(opt)}</span>
           <span class="text-xs text-emerald-400 font-bold">Select →</span>
@@ -2694,7 +2950,7 @@
     }
 
     // =========================================================================
-    // 9. CARDIO & SAUNA TAB (STREAMLINED LOGGER + LAST LOGGED CONFIRMATION)
+    // 9. CARDIO & SAUNA TAB (STREAMLINED LOGGER + BODY WEIGHT + LAST LOGGED)
     // =========================================================================
     function renderCardioTab() {
       const typeOptions = CARDIO_TYPES.map(t => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
@@ -2942,6 +3198,43 @@
       const distance = meta.unitType !== 'none' ? (parseFloat(rawDist) || 0) : 0;
       const now = Date.now();
 
+      // Check for new Cardio / Sauna PR against prior history
+      const prevStats = getCardioPrStats(type);
+      let prToastMsg = '';
+      if (prevStats.sessionsCount > 0) {
+        if (type === 'Sauna') {
+          if (durationSec > prevStats.longestDurationSec) {
+            prToastMsg = `🏆 New Sauna PR — Longest Session (${formatClock(durationSec)})!`;
+          }
+        } else {
+          let newMetric = null;
+          if (distance > 0 && durationSec > 0) {
+            if (meta.paceMode === 'pace_mi') newMetric = durationSec / distance;
+            else if (meta.paceMode === 'pace_500m') newMetric = durationSec / (distance / 500);
+            else if (meta.paceMode === 'pace_100m') newMetric = durationSec / (distance / 100);
+            else if (meta.paceMode === 'speed_mph') newMetric = distance / (durationSec / 3600);
+            else if (meta.paceMode === 'floors_min') newMetric = distance / (durationSec / 60);
+          }
+          const beatPace = newMetric !== null && prevStats.bestPaceMetric !== null && (
+            (prevStats.isLowerBetter && newMetric < prevStats.bestPaceMetric) ||
+            (prevStats.isHigherBetter && newMetric > prevStats.bestPaceMetric)
+          );
+          const beatDist = distance > 0 && prevStats.bestDistance > 0 && distance > prevStats.bestDistance;
+          const beatDur = durationSec > prevStats.longestDurationSec;
+
+          if (beatPace) {
+            const paceLabel = computePaceLabel(type, distance, durationSec);
+            const metricName = meta.paceMode === 'speed_mph' ? 'Fastest Speed' : meta.paceMode === 'floors_min' ? 'Fastest Climb' : 'Fastest Pace';
+            prToastMsg = `🏆 New ${type} PR — ${metricName} (${paceLabel})!`;
+          } else if (beatDist) {
+            const distName = meta.unitType === 'floors' ? 'Most Floors' : 'Longest Distance';
+            prToastMsg = `🏆 New ${type} PR — ${distName} (${formatCardioAmount(type, distance)})!`;
+          } else if (beatDur) {
+            prToastMsg = `🏆 New ${type} PR — Longest Time (${formatClock(durationSec)})!`;
+          }
+        }
+      }
+
       state.cardioLogs.unshift({
         id: `cd_${now}`,
         type,
@@ -2955,11 +3248,11 @@
 
       saveState();
       renderCardioTab();
-      showToast(`Logged ${type} (${formatClock(durationSec)})!`);
+      showToast(prToastMsg || `Logged ${type} (${formatClock(durationSec)})!`);
     }
 
     // =========================================================================
-    // 10. PROGRESS TAB: STREAK, MONTHLY TOTALS, CALENDAR & UNIFIED TIMELINE
+    // 10. PROGRESS TAB: STREAK, MONTHLY TOTALS, PRs, CALENDAR & TIMELINE
     // =========================================================================
     function calculateCurrentStreakDays() {
       const activeDates = new Set();
@@ -3199,16 +3492,33 @@
       renderProgressTab();
     }
 
+    function setProgressPrMode(mode) {
+      state.prTabMode = mode === 'cardio' ? 'cardio' : 'lifting';
+      renderProgressTab();
+    }
+
     function selectProgressPrExercise(val) {
       state.selectedPrExercise = val;
       renderProgressTab();
     }
 
+    function selectProgressPrCardioType(val) {
+      state.selectedPrCardioType = val;
+      renderProgressTab();
+    }
+
     function renderProgressTab() {
-      const year = state.calendarYear;
-      const month = state.calendarMonth;
+      const now = new Date();
+      const year = Number.isInteger(state.calendarYear) ? state.calendarYear : now.getFullYear();
+      const month = (Number.isInteger(state.calendarMonth) && state.calendarMonth >= 0 && state.calendarMonth <= 11)
+        ? state.calendarMonth
+        : now.getMonth();
+      state.calendarYear = year;
+      state.calendarMonth = month;
+
       const monthDate = new Date(year, month, 1);
       const monthName = monthDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+      const shortMonthUpper = monthDate.toLocaleString('en-US', { month: 'long' }).toUpperCase();
       const firstDayOfWeek = monthDate.getDay();
       const daysInMonth = new Date(year, month + 1, 0).getDate();
 
@@ -3243,6 +3553,20 @@
         .join('');
 
       const saunaMins = Math.round(totals.saunaSec / 60);
+
+      // Body weight summary for Progress tab
+      const sortedWeightsDesc = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
+      const latestWeight = sortedWeightsDesc[0];
+      const firstWeight = sortedWeightsDesc[sortedWeightsDesc.length - 1];
+      let weightSummaryText = 'No weigh-ins logged yet';
+      if (latestWeight) {
+        let deltaStr = '';
+        if (sortedWeightsDesc.length > 1 && firstWeight) {
+          const d = Number((latestWeight.weight - firstWeight.weight).toFixed(1));
+          deltaStr = ` • ${d > 0 ? '+' : ''}${d} lbs total`;
+        }
+        weightSummaryText = `${latestWeight.weight} lbs${deltaStr}`;
+      }
 
       const dotsByDate = {};
       (state.history || []).forEach(w => {
@@ -3312,180 +3636,283 @@
               `${w.totalSets || 0} sets`
             ].filter(Boolean).join(' • ');
 
+            const setDetailsHtml = (w.exercises || []).map(ex => {
+              const setsStr = (ex.sets || []).map((s, idx) => {
+                const wt = Number(s.weight) || 0;
+                const rp = Number(s.reps) || 0;
+                return `S${idx + 1}: ${wt > 0 ? `${wt}×${rp}` : `${rp} reps`}`;
+              }).join(' • ');
+              return `
+                <div class="py-1.5 border-b border-slate-800/80 last:border-b-0 text-xs">
+                  <div class="font-bold text-slate-200">${escapeHtml(ex.name)} <span class="text-slate-400 font-normal">(Effort ${ex.effort || 3}/5)</span></div>
+                  <div class="text-slate-400 mt-0.5">${escapeHtml(setsStr || 'No sets recorded')}</div>
+                </div>
+              `;
+            }).join('');
+
             return `
               <div class="card">
                 <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel)}</h4>
+                  <div class="cursor-pointer" onclick="toggleProgressWorkoutSets('${w.id}')">
+                    <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel || 'Lifting Session')}</h4>
                     <div class="text-xs text-slate-400 mt-1">${escapeHtml(meta)}</div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
+                  <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                     <span class="badge-chip">${(w.totalVolume || 0).toLocaleString()} lbs</span>
+                    <button class="btn-secondary" onclick="toggleProgressWorkoutSets('${w.id}')">Sets</button>
                     <button class="btn-secondary" onclick="openEditWorkoutModal('${w.id}')">Edit</button>
                     <button class="btn-danger" onclick="confirmDeleteLog('lift', '${w.id}')">Delete</button>
                   </div>
                 </div>
-                ${w.notes ? `<div class="text-xs text-slate-300 mt-2 bg-slate-900/70 p-2 rounded-lg">${escapeHtml(w.notes)}</div>` : ''}
+                ${w.notes ? `<div class="mt-2 text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(w.notes)}</div>` : ''}
+                <div id="progSets_${w.id}" style="display:none;" class="mt-3 bg-slate-900/75 border border-slate-800 rounded-xl px-3 py-1">
+                  ${setDetailsHtml || '<div class="text-xs text-slate-400 py-2">No individual sets recorded.</div>'}
+                </div>
               </div>
             `;
           } else {
             const c = entry.item;
-            const paceStr = c.distance ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
-            const distStr = c.distance ? formatCardioAmount(c.type, c.distance) : '';
+            const paceTxt = c.distance ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
+            const distTxt = c.distance ? formatCardioAmount(c.type, c.distance) : '';
             const meta = [
               formatDisplayDate(c.date, c.timestamp),
               c.location || '',
               formatClock(c.durationSec),
-              distStr,
-              paceStr
+              distTxt,
+              paceTxt
             ].filter(Boolean).join(' • ');
 
             return `
               <div class="card">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <h4 class="text-base font-extrabold text-white">${escapeHtml(c.type)}</h4>
+                    <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(c.type)}</h4>
                     <div class="text-xs text-slate-400 mt-1">${escapeHtml(meta)}</div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
+                  <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                     <span class="badge-chip ${c.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">
-                      ${c.type === 'Sauna' ? 'Heat Recovery' : 'Conditioning'}
+                      ${c.type === 'Sauna' ? 'Heat Recovery' : 'Cardio'}
                     </span>
                     <button class="btn-secondary" onclick="openEditCardioModal('${c.id}')">Edit</button>
                     <button class="btn-danger" onclick="confirmDeleteLog('cardio', '${c.id}')">Delete</button>
                   </div>
                 </div>
-                ${c.notes ? `<div class="text-xs text-slate-300 mt-2 bg-slate-900/70 p-2 rounded-lg">${escapeHtml(c.notes)}</div>` : ''}
+                ${c.notes ? `<div class="mt-2 text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
               </div>
             `;
           }
         }).join('');
 
+      // PRs & Sparklines Card (Lifting + Cardio & Sauna)
+      const prMode = state.prTabMode === 'cardio' ? 'cardio' : 'lifting';
+      const allExNames = getAllLoggedExerciseNames();
+      const chosenName = state.selectedPrExercise && allExNames.some(n => n.toLowerCase() === state.selectedPrExercise.toLowerCase())
+        ? state.selectedPrExercise
+        : (allExNames[0] || '');
+      const prStats = chosenName ? getExercisePrStats(chosenName) : null;
+      const exOptions = allExNames.map(n => `<option value="${escapeHtml(n)}" ${n.toLowerCase() === chosenName.toLowerCase() ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+      const sparkVals = prStats ? prStats.sessions.slice(-10).map(s => (prStats.isBodyweightOnly ? s.maxReps : s.topWeight)) : [];
+
+      const defaultCardioType = (state.cardioLogs && state.cardioLogs[0]?.type) || 'Running';
+      const chosenCardio = state.selectedPrCardioType && CARDIO_TYPES.some(t => t.id === state.selectedPrCardioType)
+        ? state.selectedPrCardioType
+        : defaultCardioType;
+      const cardioPr = getCardioPrStats(chosenCardio);
+      const cardioOptions = CARDIO_TYPES.map(t => `<option value="${t.id}" ${t.id === chosenCardio ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('');
+
+      const isSauna = chosenCardio === 'Sauna';
+      const speedTitle = cardioPr.meta.paceMode === 'speed_mph'
+        ? 'Fastest Speed'
+        : cardioPr.meta.paceMode === 'floors_min'
+          ? 'Fastest Climb'
+          : (cardioPr.meta.paceMode === 'pace_500m' || cardioPr.meta.paceMode === 'pace_100m')
+            ? 'Fastest Split'
+            : 'Fastest Pace';
+      const distTitle = cardioPr.meta.unitType === 'floors' ? 'Most Floors' : 'Longest Distance';
+      const bestDistDisplay = cardioPr.bestDistance > 0
+        ? (cardioPr.meta.unitType === 'miles' ? `${cardioPr.bestDistance.toFixed(2)} mi` : formatCardioAmount(chosenCardio, cardioPr.bestDistance))
+        : '—';
+
+      const prCardHtml = `
+        <div class="card space-y-3">
+          <button class="w-full flex items-center justify-between text-left" onclick="toggleProgressPrSection()">
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">PRs & History Sparklines</div>
+              <div class="text-xs text-slate-400 mt-0.5">Lifting, Cardio & Sauna records + session trends</div>
+            </div>
+            <span class="btn-secondary">${state.prSectionOpen ? 'Hide' : 'View'}</span>
+          </button>
+
+          ${state.prSectionOpen ? `
+            <div class="space-y-3 pt-2 border-t border-slate-800">
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  class="btn-secondary w-full py-2 font-bold"
+                  style="${prMode === 'lifting' ? 'border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.16);color:#34d399;' : ''}"
+                  onclick="setProgressPrMode('lifting')"
+                >🏋️ Lifting</button>
+                <button
+                  class="btn-secondary w-full py-2 font-bold"
+                  style="${prMode === 'cardio' ? 'border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.16);color:#7dd3fc;' : ''}"
+                  onclick="setProgressPrMode('cardio')"
+                >🏃 Cardio & Sauna</button>
+              </div>
+
+              ${prMode === 'lifting' ? `
+                <select class="select-input" onchange="selectProgressPrExercise(this.value)">
+                  ${exOptions}
+                </select>
+
+                ${prStats ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-emerald-400">${prStats.isBodyweightOnly ? 'Best Reps' : 'All-Time Best'}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">
+                        ${prStats.isBodyweightOnly
+                          ? (prStats.bestBwReps > 0 ? `${prStats.bestBwReps} reps` : '—')
+                          : (prStats.bestWeight > 0 ? `${prStats.bestWeight} lbs × ${prStats.bestWeightReps}` : '—')}
+                      </div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-sky-400">Best Est. 1RM</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${prStats.bestEst1RM > 0 ? `${prStats.bestEst1RM} lbs` : '—'}</div>
+                    </div>
+                  </div>
+
+                  <div class="stat-tile">
+                    ${buildSparklineSvg(sparkVals, '#10b981')}
+                  </div>
+
+                  <div class="space-y-1.5">
+                    ${prStats.sessions.length === 0
+                      ? `<div class="text-xs text-slate-400 text-center py-2">No logged sessions for this exercise yet.</div>`
+                      : [...prStats.sessions].reverse().slice(0, 8).map(s => `
+                          <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/70 last:border-b-0">
+                            <div>
+                              <span class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</span>
+                              <span class="text-slate-400 ml-2">${escapeHtml(s.setsText)}</span>
+                            </div>
+                            <span class="text-slate-400">Effort ${s.effort}/5</span>
+                          </div>
+                        `).join('')}
+                  </div>
+                ` : ''}
+              ` : `
+                <select class="select-input" onchange="selectProgressPrCardioType(this.value)">
+                  ${cardioOptions}
+                </select>
+
+                ${isSauna ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-amber-400">Longest Session</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.longestDurationSec > 0 ? formatClock(cardioPr.longestDurationSec) : '—'}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.longestDurationDate ? formatDisplayDate(cardioPr.longestDurationDate) : 'No logs yet'}</div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-slate-400">All-Time Total</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.sessionsCount}x • ${Math.round(cardioPr.totalDurationSec / 60)} min</div>
+                      <div class="text-[11px] text-slate-400">Heat recovery</div>
+                    </div>
+                  </div>
+                ` : `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-sky-400">${speedTitle}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.bestPaceLabel || '—'}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.bestPaceDate ? formatDisplayDate(cardioPr.bestPaceDate) : 'No logs yet'}</div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-emerald-400">${distTitle}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${bestDistDisplay}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.bestDistanceDate ? formatDisplayDate(cardioPr.bestDistanceDate) : 'No logs yet'}</div>
+                    </div>
+                  </div>
+                  <div class="stat-tile flex items-center justify-between">
+                    <div>
+                      <div class="text-[10px] font-bold uppercase text-slate-400">Longest Session</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.longestDurationSec > 0 ? formatClock(cardioPr.longestDurationSec) : '—'}${cardioPr.longestDurationDate ? ` • ${formatDisplayDate(cardioPr.longestDurationDate)}` : ''}</div>
+                    </div>
+                    <span class="text-xs font-bold text-slate-400">${cardioPr.sessionsCount} ${cardioPr.sessionsCount === 1 ? 'session' : 'sessions'}</span>
+                  </div>
+                `}
+
+                <div class="stat-tile">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Recent Trend (${cardioPr.sparkValues.length} sessions)</span>
+                    <span class="text-[10px] font-bold ${isSauna ? 'text-amber-400' : 'text-sky-400'}">${escapeHtml(cardioPr.sparkLabel)}</span>
+                  </div>
+                  ${buildSparklineSvg(cardioPr.sparkValues, isSauna ? '#f59e0b' : '#38bdf8')}
+                </div>
+
+                <div class="space-y-1.5">
+                  ${cardioPr.sessions.length === 0
+                    ? `<div class="text-xs text-slate-400 text-center py-2">No logged ${escapeHtml(chosenCardio)} sessions yet.</div>`
+                    : [...cardioPr.sessions].reverse().slice(0, 8).map(s => {
+                        const amtStr = s.distance > 0 ? formatCardioAmount(chosenCardio, s.distance) : '';
+                        const rightInfo = [formatClock(s.durationSec), amtStr, s.paceLabel].filter(Boolean).join(' • ');
+                        return `
+                          <div class="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-slate-800/70 last:border-b-0">
+                            <span class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</span>
+                            <span class="text-slate-300 text-right">${escapeHtml(rightInfo)}</span>
+                          </div>
+                        `;
+                      }).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
+        </div>
+      `;
+
       const html = `
-        <!-- Continuous Streak & Monthly Totals -->
+        <!-- Monthly Summary & Continuous Streak -->
         <div class="card space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">${escapeHtml(monthName)} Summary</div>
-            <div class="badge-chip" style="padding:6px 12px;font-size:12px;">
-              🔥 ${streakDays} ${streakDays === 1 ? 'Day' : 'Days'} in a Row
+            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
+              ${escapeHtml(shortMonthUpper)} SUMMARY
             </div>
+            <span class="badge-chip">🔥 ${streakDays} ${streakDays === 1 ? 'Day' : 'Days'} in a Row</span>
           </div>
 
           <div class="grid grid-cols-3 gap-2">
             <div class="stat-tile">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Active Days</div>
-              <div class="text-base font-extrabold text-white mt-0.5">${totals.activeDays} <span class="text-xs font-semibold text-slate-400">/ ${daysInMonth}</span></div>
+              <div class="text-[10px] font-bold uppercase text-slate-400">Active Days</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${totals.activeDays} <span class="text-xs font-normal text-slate-400">/ ${daysInMonth}</span></div>
             </div>
             <div class="stat-tile">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">All-3 Days</div>
-              <div class="text-base font-extrabold text-white mt-0.5">${totals.allThreeDays} <span class="text-xs font-semibold text-slate-400">days</span></div>
+              <div class="text-[10px] font-bold uppercase text-emerald-400">All-3 Days</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${totals.allThreeDays} <span class="text-xs font-normal text-slate-400">days</span></div>
             </div>
             <div class="stat-tile">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Sauna Time</div>
-              <div class="text-base font-extrabold text-white mt-0.5">${saunaMins} <span class="text-xs font-semibold text-slate-400">min</span></div>
+              <div class="text-[10px] font-bold uppercase text-amber-400">Sauna Time</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${saunaMins} <span class="text-xs font-normal text-slate-400">min</span></div>
             </div>
           </div>
 
           <div class="stat-tile flex items-center justify-between">
             <div>
               <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Monthly Lifting</div>
-              <div class="text-sm font-extrabold text-white mt-0.5">${totals.liftSessions} ${totals.liftSessions === 1 ? 'Session' : 'Sessions'} • ${totals.totalVolume.toLocaleString()} lbs</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">
+                ${totals.liftSessions} ${totals.liftSessions === 1 ? 'Session' : 'Sessions'} • ${totals.totalVolume.toLocaleString()} lbs
+              </div>
             </div>
             <span class="text-lg">🏋️</span>
           </div>
 
-          ${activeCardioCards ? `
-            <div class="grid grid-cols-2 gap-2">
-              ${activeCardioCards}
-            </div>
-          ` : ''}
+          ${activeCardioCards ? `<div class="grid grid-cols-2 gap-2">${activeCardioCards}</div>` : ''}
 
-          <!-- Interactive Body Weight Summary Tile -->
-          ${(() => {
-            const sortedW = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
-            const latestW = sortedW[0];
-            const firstW = sortedW[sortedW.length - 1];
-            const delta = (latestW && firstW && sortedW.length > 1) ? Number((latestW.weight - firstW.weight).toFixed(1)) : null;
-            const deltaStr = delta !== null ? `${delta > 0 ? '+' : ''}${delta} lbs overall` : 'Tap for line graph';
-            return `
-              <button class="stat-tile w-full text-left flex items-center justify-between gap-2" style="border-color:rgba(56,189,248,0.3);" onclick="openWeightChartModal()">
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Body Weight Trend</div>
-                  <div class="text-sm font-extrabold text-white mt-0.5">
-                    ${latestW ? `${latestW.weight} lbs • ${deltaStr}` : 'No weigh-ins logged yet'}
-                  </div>
-                </div>
-                <span class="badge-chip badge-sky shrink-0">📈 Graph</span>
-              </button>
-            `;
-          })()}
+          <div class="stat-tile flex items-center justify-between gap-2 cursor-pointer" onclick="openWeightChartModal()">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Body Weight Trend</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${escapeHtml(weightSummaryText)}</div>
+            </div>
+            <span class="badge-chip badge-sky shrink-0">📈 Graph</span>
+          </div>
         </div>
 
-        <!-- Exercise PRs & History Sparklines Card -->
-        ${(() => {
-          const allExNames = getAllLoggedExerciseNames();
-          const chosenName = state.selectedPrExercise && allExNames.some(n => n.toLowerCase() === state.selectedPrExercise.toLowerCase())
-            ? state.selectedPrExercise
-            : (allExNames[0] || '');
-          const prStats = chosenName ? getExercisePrStats(chosenName) : null;
-          const exOptions = allExNames.map(n => `<option value="${escapeHtml(n)}" ${n.toLowerCase() === chosenName.toLowerCase() ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
-          const sparkVals = prStats ? prStats.sessions.slice(-10).map(s => (prStats.isBodyweightOnly ? s.maxReps : s.topWeight)) : [];
-
-          return `
-            <div class="card space-y-3">
-              <button class="w-full flex items-center justify-between text-left" onclick="toggleProgressPrSection()">
-                <div>
-                  <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Exercise PRs & Sparklines</div>
-                  <div class="text-xs text-slate-400 mt-0.5">All-time heaviest lifts, estimated 1RM & session trends</div>
-                </div>
-                <span class="btn-secondary">${state.prSectionOpen ? 'Hide' : 'View'}</span>
-              </button>
-
-              ${state.prSectionOpen ? `
-                <div class="space-y-3 pt-1 border-t border-slate-800">
-                  <select class="select-input" onchange="selectProgressPrExercise(this.value)">
-                    ${exOptions}
-                  </select>
-
-                  ${prStats ? `
-                    <div class="grid grid-cols-2 gap-2">
-                      <div class="stat-tile">
-                        <div class="text-[10px] font-bold uppercase text-emerald-400">${prStats.isBodyweightOnly ? 'Best Reps' : 'All-Time Best'}</div>
-                        <div class="text-sm font-extrabold text-white mt-0.5">
-                          ${prStats.isBodyweightOnly
-                            ? (prStats.bestBwReps > 0 ? `${prStats.bestBwReps} reps` : '—')
-                            : (prStats.bestWeight > 0 ? `${prStats.bestWeight} lbs × ${prStats.bestWeightReps}` : '—')}
-                        </div>
-                      </div>
-                      <div class="stat-tile">
-                        <div class="text-[10px] font-bold uppercase text-sky-400">Best Est. 1RM</div>
-                        <div class="text-sm font-extrabold text-white mt-0.5">${prStats.bestEst1RM > 0 ? `${prStats.bestEst1RM} lbs` : '—'}</div>
-                      </div>
-                    </div>
-
-                    <div class="stat-tile">
-                      ${buildSparklineSvg(sparkVals, '#10b981')}
-                    </div>
-
-                    <div class="space-y-1.5">
-                      ${prStats.sessions.length === 0
-                        ? `<div class="text-xs text-slate-400 text-center py-2">No logged sessions for this exercise yet.</div>`
-                        : [...prStats.sessions].reverse().slice(0, 8).map(s => `
-                            <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/70 last:border-b-0">
-                              <div>
-                                <span class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</span>
-                                <span class="text-slate-400 ml-2">${escapeHtml(s.setsText)}</span>
-                              </div>
-                              <span class="text-slate-400">Effort ${s.effort}/5</span>
-                            </div>
-                          `).join('')}
-                    </div>
-                  ` : ''}
-                </div>
-              ` : ''}
-            </div>
-          `;
-        })()}
+        <!-- Exercise, Cardio & Sauna PRs & History Sparklines Card -->
+        ${prCardHtml}
 
         <!-- Monthly Calendar -->
         <div class="card">
@@ -3535,9 +3962,16 @@
       document.getElementById('appMain').innerHTML = html;
     }
 
+    function toggleProgressWorkoutSets(workoutId) {
+      const box = document.getElementById(`progSets_${workoutId}`);
+      if (!box) return;
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    }
+
     function shiftCalendarMonth(delta) {
-      let m = state.calendarMonth + delta;
-      let y = state.calendarYear;
+      const now = new Date();
+      let m = (Number.isInteger(state.calendarMonth) ? state.calendarMonth : now.getMonth()) + delta;
+      let y = Number.isInteger(state.calendarYear) ? state.calendarYear : now.getFullYear();
       if (m < 0) { m = 11; y -= 1; }
       if (m > 11) { m = 0; y += 1; }
       state.calendarMonth = m;
@@ -4067,7 +4501,7 @@ ${recentCardio || 'None logged yet.'}
         return;
       }
 
-      const systemInstruction = `You are Coach Chad, a supportive, sharp, practical strength & conditioning coach inside the app "THE PROCESS". Keep replies concise (2–4 short paragraphs or crisp bullet points), actionable, and grounded in the athlete's real workout, effort (1-5 RPE), cardio, and sauna logs.\n\n${buildCoachContextSummary()}`;
+      const systemInstruction = `You are Coach Chad, a supportive, sharp, practical strength & conditioning coach inside the app "THE PROCESS". Match the athlete's tone and message length: for quick greetings, casual check-ins, or simple questions (like "We live?"), give a short, natural 1–3 sentence reply without dumping a full workout/RPE breakdown or bullet list unless asked or directly relevant. Keep deeper coaching replies concise (2–4 short sentences or crisp bullets), plain text without markdown asterisks (**), and grounded in the athlete's real workout, effort (1-5 RPE), cardio, and sauna logs.\n\n${buildCoachContextSummary()}`;
 
       const conversationHistory = state.chatMessages
         .slice(0, thinkingIndex)
