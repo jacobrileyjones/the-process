@@ -1,0 +1,4835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="THE PROCESS" />
+  <meta name="theme-color" content="#0a0e17" />
+  <title>THE PROCESS — Fitness & Coaching</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-primary: #0a0e17;
+      --bg-secondary: #111827;
+      --bg-card: #161f33;
+      --bg-card-elevated: #1e293b;
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --accent-emerald: #10b981;
+      --accent-emerald-soft: rgba(16, 185, 129, 0.15);
+      --accent-amber: #f59e0b;
+      --accent-sky: #38bdf8;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-primary);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    /* Fixed full-screen shell prevents iOS keyboard predictive bar from bouncing layout */
+    .app-shell {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 100%;
+      background: radial-gradient(circle at top right, #111c33 0%, #0a0e17 55%);
+      overflow: hidden;
+    }
+
+    .app-header {
+      flex-shrink: 0;
+      padding: max(env(safe-area-inset-top), 12px) 16px 12px 16px;
+      background: rgba(10, 14, 23, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 20;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: 0.08em;
+      color: #f8fafc;
+    }
+
+    .brand-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(16, 185, 129, 0.08));
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #34d399;
+      font-size: 12px;
+    }
+
+    .header-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      background: rgba(30, 41, 59, 0.65);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .status-pill.cloud-ok {
+      border-color: rgba(16, 185, 129, 0.4);
+      background: rgba(16, 185, 129, 0.12);
+      color: #34d399;
+    }
+
+    .status-pill.session-active {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+
+    .status-pill.session-paused {
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fcd34d;
+    }
+
+    .status-pill.readonly-pill {
+      cursor: default;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .app-main {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 16px 28px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .app-nav {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 8px 10px max(env(safe-area-inset-bottom), 10px) 10px;
+      background: rgba(10, 14, 23, 0.96);
+      border-top: 1px solid var(--border-subtle);
+      z-index: 20;
+    }
+
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 8px 4px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .nav-btn.active {
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+    }
+
+    .nav-icon {
+      font-size: 17px;
+      line-height: 1;
+    }
+
+    /* Day Selector Tiles */
+    .day-scroller {
+      flex-shrink: 0;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .day-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .day-tile {
+      flex: 1 0 auto;
+      min-width: 78px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-card);
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .day-tile.completed {
+      border-color: rgba(16, 185, 129, 0.38);
+      background: rgba(16, 185, 129, 0.08);
+    }
+
+    .day-tile.completed .day-tile-sub {
+      color: #34d399;
+    }
+
+    .day-tile.active {
+      border-color: #10b981;
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.2), rgba(16, 185, 129, 0.08));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+    }
+
+    .day-tile-sub {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .day-tile.active .day-tile-sub {
+      color: #34d399;
+    }
+
+    .day-tile-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-top: 2px;
+    }
+
+    /* Cards & Controls */
+    .card {
+      flex-shrink: 0;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      padding: 16px;
+    }
+
+    .session-banner {
+      flex-shrink: 0;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.92));
+      border: 1px solid rgba(16, 185, 129, 0.32);
+      border-radius: 18px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #042f2e;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 11px 16px;
+      border-radius: 12px;
+      border: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    .btn-secondary {
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
+      font-weight: 600;
+      font-size: 12px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      font-weight: 600;
+      font-size: 12px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      cursor: pointer;
+    }
+
+    .badge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .badge-amber {
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .badge-sky {
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    .coach-note-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      font-size: 13px;
+      line-height: 1.48;
+      color: #e2e8f0;
+    }
+
+    .coach-note-box.amber {
+      background: rgba(245, 158, 11, 0.08);
+      border-color: rgba(245, 158, 11, 0.32);
+    }
+
+    .coach-note-box.emerald {
+      background: rgba(16, 185, 129, 0.08);
+      border-color: rgba(16, 185, 129, 0.32);
+    }
+
+    .coach-note-box.sky {
+      background: rgba(56, 189, 248, 0.08);
+      border-color: rgba(56, 189, 248, 0.32);
+    }
+
+    /* Set Table */
+    .set-grid-header {
+      display: grid;
+      grid-template-columns: 36px 1fr 1fr 44px 32px;
+      gap: 8px;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-top: 14px;
+      margin-bottom: 6px;
+      text-align: center;
+    }
+
+    .set-row {
+      display: grid;
+      grid-template-columns: 36px 1fr 1fr 44px 32px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .set-num {
+      height: 40px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+
+    .num-input {
+      width: 100%;
+      height: 40px;
+      border-radius: 10px;
+      background: #0b1120;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #f8fafc;
+      font-size: 15px;
+      font-weight: 700;
+      text-align: center;
+      outline: none;
+    }
+
+    .num-input:focus {
+      border-color: #10b981;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    }
+
+    .check-btn {
+      width: 44px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: #0b1120;
+      color: #64748b;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+
+    .check-btn.done {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: #10b981;
+      color: #34d399;
+    }
+
+    .del-set-btn {
+      width: 32px;
+      height: 40px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.5);
+      color: #94a3b8;
+      font-size: 13px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .effort-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .effort-pills {
+      display: flex;
+      gap: 5px;
+    }
+
+    .effort-pill {
+      width: 30px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: #0b1120;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .effort-pill.active {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: #10b981;
+      color: #34d399;
+    }
+
+    .effort-pill.active.max-effort {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: #f59e0b;
+      color: #fbbf24;
+    }
+
+    /* Form Inputs */
+    .text-input, .select-input, .textarea-input {
+      width: 100%;
+      border-radius: 12px;
+      background: #0b1120;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #f8fafc;
+      font-size: 14px;
+      padding: 10px 12px;
+      outline: none;
+      font-family: inherit;
+    }
+
+    .text-input:focus, .select-input:focus, .textarea-input:focus {
+      border-color: #10b981;
+    }
+
+    /* Prevent iOS Safari native date inputs from overflowing 2-column grid cards */
+    input[type="date"] {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 42px;
+      -webkit-appearance: none;
+      appearance: none;
+      text-align: left;
+    }
+
+    .grid > * {
+      min-width: 0;
+    }
+
+    /* Calendar Grid */
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .cal-dow {
+      text-align: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding-bottom: 4px;
+    }
+
+    .cal-cell {
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #e2e8f0;
+      cursor: pointer;
+      padding: 2px;
+    }
+
+    .cal-cell.empty {
+      background: transparent;
+      border-color: transparent;
+      cursor: default;
+    }
+
+    .cal-cell.selected {
+      border-color: #10b981;
+      background: rgba(16, 185, 129, 0.16);
+    }
+
+    .cal-dots {
+      display: flex;
+      gap: 3px;
+      height: 6px;
+      align-items: center;
+    }
+
+    .cal-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+    }
+
+    /* Chat Bubbles */
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 50vh;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .chat-bubble {
+      max-width: 88%;
+      padding: 10px 13px;
+      border-radius: 16px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .chat-bubble.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(16, 185, 129, 0.12));
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #ecfdf5;
+    }
+
+    .chat-bubble.assistant {
+      align-self: flex-start;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid var(--border-subtle);
+      color: #f1f5f9;
+    }
+
+    .chat-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 10.5px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      opacity: 0.78;
+    }
+
+    .chat-bubble.user .chat-meta {
+      color: #6ee7b7;
+    }
+
+    .chat-bubble.assistant .chat-meta {
+      color: #94a3b8;
+    }
+
+    .chat-body {
+      white-space: pre-wrap;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 520px;
+      max-height: 85vh;
+      overflow-y: auto;
+      background: #131c31;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 22px;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Toast */
+    .toast-banner {
+      position: fixed;
+      top: calc(max(env(safe-area-inset-top), 12px) + 54px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 80;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .stat-tile {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand-title">
+        <div class="brand-badge">▲</div>
+        <span>THE PROCESS</span>
+      </div>
+      <div class="header-pills">
+        <button id="headerCloudPill" class="status-pill" onclick="openCloudSyncModal()">
+          <span class="dot"></span>
+          <span id="headerCloudText">Local</span>
+        </button>
+        <div id="headerSessionPill" class="status-pill readonly-pill">
+          <span class="dot"></span>
+          <span id="headerSessionText">Ready</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main id="appMain" class="app-main"></main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="app-nav">
+      <button class="nav-btn active" data-tab="workout" onclick="switchTab('workout')">
+        <span class="nav-icon">🏋️</span>
+        <span>Workout</span>
+      </button>
+      <button class="nav-btn" data-tab="cardio" onclick="switchTab('cardio')">
+        <span class="nav-icon">🏃</span>
+        <span>Cardio & Sauna</span>
+      </button>
+      <button class="nav-btn" data-tab="progress" onclick="switchTab('progress')">
+        <span class="nav-icon">📈</span>
+        <span>Progress</span>
+      </button>
+      <button class="nav-btn" data-tab="coach" onclick="switchTab('coach')">
+        <span class="nav-icon">🧠</span>
+        <span>Coach</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Reusable Bottom Modal -->
+  <div id="appModal" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div id="appModalContent" class="modal-sheet"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBanner" class="toast-banner"></div>
+
+  <script>
+    // =========================================================================
+    // 1. DEFAULT 5-DAY FULL-BODY SPLIT & EXERCISE SWAP BANK
+    // =========================================================================
+    const PROGRAM_DAYS = [
+      {
+        id: 'd1',
+        shortLabel: 'Push',
+        title: 'Push (Chest, Shoulders & Triceps)',
+        warmup: '3-4 min light cardio + band pull-aparts + 2 ramp-up sets on incline press.',
+        exercises: [
+          {
+            id: 'incline_db_press',
+            name: '30° Incline Dumbbell Press',
+            muscle: 'Upper Chest & Front Delts',
+            cue: 'Keep shoulder blades tucked down and back; 2-second controlled lowering phase.',
+            defaultWeight: 30,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Incline Barbell Bench Press',
+              'Incline Machine Chest Press',
+              'Smith Machine Incline Press',
+              'Flat Dumbbell Bench Press'
+            ]
+          },
+          {
+            id: 'seated_db_shoulder_press',
+            name: 'Seated Dumbbell Shoulder Press',
+            muscle: 'Front & Side Delts',
+            cue: 'Brace core lightly against pad; press smoothly without locking out elbows hard.',
+            defaultWeight: 25,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Machine Overhead Shoulder Press',
+              'Standing Barbell Overhead Press',
+              'Arnold Dumbbell Press',
+              'Landmine Single-Arm Press'
+            ]
+          },
+          {
+            id: 'cable_chest_fly',
+            name: 'Standing Cable Chest Fly',
+            muscle: 'Pectorals (Mid & Inner)',
+            cue: 'Slight bend in elbows; bring wrists together and squeeze chest for 1 full second.',
+            defaultWeight: 25,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Pec Deck Machine Fly',
+              'Flat Dumbbell Chest Fly',
+              'Incline Cable Chest Fly',
+              'Push-Up (Weighted or Deficit)'
+            ]
+          },
+          {
+            id: 'db_lateral_raise',
+            name: 'Dumbbell Lateral Raise',
+            muscle: 'Side Delts',
+            cue: 'Lead with elbows slightly forward in the scapular plane; control the descent.',
+            defaultWeight: 15,
+            defaultReps: 14,
+            setsCount: 3,
+            swaps: [
+              'Cable Lateral Raise',
+              'Machine Lateral Raise',
+              'Lean-Away Dumbbell Lateral Raise',
+              'Kettlebell Lateral Raise'
+            ]
+          },
+          {
+            id: 'rope_tricep_pushdown',
+            name: 'Cable Rope Tricep Pushdown',
+            muscle: 'Triceps (Lateral & Medial Heads)',
+            cue: 'Pin elbows to ribs and spread the rope apart at the bottom of every rep.',
+            defaultWeight: 45,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Straight-Bar Cable Pushdown',
+              'Overhead Cable Rope Extension',
+              'EZ-Bar Skullcrushers',
+              'Assisted Dip Machine'
+            ]
+          }
+        ]
+      },
+      {
+        id: 'd2',
+        shortLabel: 'Pull',
+        title: 'Pull (Back, Rear Delts & Biceps)',
+        warmup: '3 min light row/cardio + scapular pulls + 1 light pulldown warm-up.',
+        exercises: [
+          {
+            id: 'wide_lat_pulldown',
+            name: 'Wide-Grip Lat Pulldown',
+            muscle: 'Upper Lats & Teres',
+            cue: 'Drive elbows down toward your hips; keep chest tall and avoid swinging torso.',
+            defaultWeight: 120,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Neutral-Grip Lat Pulldown',
+              'Assisted Pull-Up Machine',
+              'Single-Arm Cable Pulldown',
+              'Bodyweight Pull-Ups'
+            ]
+          },
+          {
+            id: 'chest_supported_row',
+            name: 'Chest-Supported T-Bar Row',
+            muscle: 'Mid-Back, Rhomboids & Lats',
+            cue: 'Keep chest planted on pad; pull elbows back and squeeze shoulder blades together.',
+            defaultWeight: 70,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Seated Cable Row (V-Grip)',
+              'One-Arm Dumbbell Row',
+              'Hammer Strength Iso-Lateral Row',
+              'Barbell Bent-Over Row'
+            ]
+          },
+          {
+            id: 'straight_arm_pulldown',
+            name: 'Cable Straight-Arm Pulldown',
+            muscle: 'Lower Lats',
+            cue: 'Keep arms nearly straight with soft elbows; sweep bar down to thighs.',
+            defaultWeight: 45,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Dumbbell Pullover',
+              'Machine Pullover',
+              'Single-Arm Cable Lat Prayer',
+              'Close-Grip Lat Pulldown'
+            ]
+          },
+          {
+            id: 'cable_face_pull',
+            name: 'Rope Cable Face Pull',
+            muscle: 'Rear Delts & Rotator Cuff',
+            cue: 'Pull rope toward forehead with thumbs pointing back; pause at peak contraction.',
+            defaultWeight: 35,
+            defaultReps: 15,
+            setsCount: 3,
+            swaps: [
+              'Reverse Pec Deck Rear Delt Fly',
+              'Bent-Over Dumbbell Rear Delt Raise',
+              'Cable Rear Delt Cross Fly',
+              'Band Pull-Aparts'
+            ]
+          },
+          {
+            id: 'incline_db_curl',
+            name: 'Incline Dumbbell Bicep Curl',
+            muscle: 'Biceps (Long Head)',
+            cue: 'Keep elbows pinned behind torso for a deep stretch; curl without swinging.',
+            defaultWeight: 25,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Standing EZ-Bar Bicep Curl',
+              'Cable Rope Hammer Curl',
+              'Preacher Curl Machine',
+              'Alternating Dumbbell Curl'
+            ]
+          }
+        ]
+      },
+      {
+        id: 'd3',
+        shortLabel: 'Legs',
+        title: 'Legs (Quads, Hamstrings, Glutes & Calves)',
+        warmup: '4 min bike/walk + bodyweight squats + hip openers + 2 warm-up sets.',
+        exercises: [
+          {
+            id: 'leg_press_45',
+            name: '45° Leg Press',
+            muscle: 'Quads & Glutes',
+            cue: 'Control depth until knees reach ~90° without lower back rounding off the pad.',
+            defaultWeight: 230,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Hack Squat Machine',
+              'Barbell Back Squat',
+              'Goblet Squat',
+              'Smith Machine Squat'
+            ]
+          },
+          {
+            id: 'db_romanian_deadlift',
+            name: 'Dumbbell Romanian Deadlift',
+            muscle: 'Hamstrings & Glutes',
+            cue: 'Push hips straight back with soft knees; stop when hamstrings hit full stretch.',
+            defaultWeight: 45,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Barbell Romanian Deadlift',
+              '45° Back Extension (Hamstring Focus)',
+              'Trap Bar Deadlift',
+              'Cable Pull-Through'
+            ]
+          },
+          {
+            id: 'seated_leg_curl',
+            name: 'Seated Hamstring Leg Curl',
+            muscle: 'Hamstrings',
+            cue: 'Lock thigh pad snugly; drive heels down smoothly and control the return.',
+            defaultWeight: 95,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Lying Prone Leg Curl',
+              'Single-Leg Standing Curl Machine',
+              'Stability Ball Hamstring Curl',
+              'Nordic Hamstring Curl (Assisted)'
+            ]
+          },
+          {
+            id: 'leg_extension',
+            name: 'Machine Leg Extension',
+            muscle: 'Quadriceps',
+            cue: 'Pause 1 second at full knee extension; lower slowly for 2 seconds.',
+            defaultWeight: 105,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Dumbbell Walking Lunges',
+              'Bulgarian Split Squat',
+              'Step-Ups (Dumbbell)',
+              'Sissy Squat (Supported)'
+            ]
+          },
+          {
+            id: 'standing_calf_raise',
+            name: 'Standing Machine Calf Raise',
+            muscle: 'Gastrocnemius & Soleus',
+            cue: 'Full 2-second stretch at the bottom of every rep; drive high onto big toes.',
+            defaultWeight: 110,
+            defaultReps: 15,
+            setsCount: 3,
+            swaps: [
+              'Leg Press Calf Raise',
+              'Seated Calf Raise Machine',
+              'Single-Leg Dumbbell Calf Raise',
+              'Smith Machine Calf Raise'
+            ]
+          }
+        ]
+      },
+      {
+        id: 'd4',
+        shortLabel: 'Chest/Arms',
+        title: 'Upper A (Chest, Shoulders & Arms)',
+        warmup: '3 min incline walk + shoulder circles + 1 light press & curl set.',
+        exercises: [
+          {
+            id: 'flat_db_press',
+            name: 'Flat Dumbbell Bench Press',
+            muscle: 'Mid Chest & Triceps',
+            cue: 'Lower dumbbells to mid-chest at a 45° elbow angle; drive up smoothly.',
+            defaultWeight: 40,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Barbell Flat Bench Press',
+              'Hammer Strength Flat Chest Press',
+              '30° Incline Dumbbell Press',
+              'Weighted Push-Ups'
+            ]
+          },
+          {
+            id: 'cable_lateral_raise_d4',
+            name: 'Cable Lateral Raise',
+            muscle: 'Side Delts',
+            cue: 'Set pulley at wrist height; sweep arm out smoothly without shrugging traps.',
+            defaultWeight: 15,
+            defaultReps: 14,
+            setsCount: 3,
+            swaps: [
+              'Dumbbell Lateral Raise',
+              'Machine Lateral Raise',
+              'Upright Cable Row (Wide Grip)',
+              'Seated Dumbbell Lateral Raise'
+            ]
+          },
+          {
+            id: 'pec_deck_fly_d4',
+            name: 'Pec Deck Machine Fly',
+            muscle: 'Pectorals',
+            cue: 'Keep chest lifted and shoulders back; bring handles together under control.',
+            defaultWeight: 95,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Standing Cable Chest Fly',
+              'Incline Dumbbell Fly',
+              'Low-to-High Cable Fly',
+              'Machine Chest Press'
+            ]
+          },
+          {
+            id: 'ez_bar_curl_d4',
+            name: 'EZ-Bar Bicep Curl',
+            muscle: 'Biceps Brachii',
+            cue: 'Keep elbows tucked at your sides; squeeze biceps at the top without leaning back.',
+            defaultWeight: 55,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Incline Dumbbell Bicep Curl',
+              'Cable Straight-Bar Curl',
+              'Preacher Curl Machine',
+              'Dumbbell Hammer Curl'
+            ]
+          },
+          {
+            id: 'overhead_rope_ext_d4',
+            name: 'Overhead Cable Rope Extension',
+            muscle: 'Triceps (Long Head)',
+            cue: 'Step forward into staggered stance; stretch elbows behind head and extend fully.',
+            defaultWeight: 40,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Cable Rope Tricep Pushdown',
+              'Seated Dumbbell Overhead Extension',
+              'EZ-Bar Skullcrushers',
+              'Close-Grip Bench Press'
+            ]
+          }
+        ]
+      },
+      {
+        id: 'd5',
+        shortLabel: 'Back/Arms',
+        title: 'Upper B (Back, Rear Delts & Arms)',
+        warmup: '3 min rower + band dislocates + 1 warm-up row set.',
+        exercises: [
+          {
+            id: 'seated_cable_row_d5',
+            name: 'Seated Cable Row (V-Grip)',
+            muscle: 'Mid-Back & Lats',
+            cue: 'Pull handle toward lower ribs; pause 1 second with chest proud.',
+            defaultWeight: 115,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Chest-Supported T-Bar Row',
+              'One-Arm Dumbbell Row',
+              'Wide-Grip Seated Cable Row',
+              'Machine Iso-Lateral Row'
+            ]
+          },
+          {
+            id: 'neutral_pulldown_d5',
+            name: 'Neutral-Grip Lat Pulldown',
+            muscle: 'Lats & Upper Back',
+            cue: 'Keep palms facing each other; pull elbows down cleanly to torso.',
+            defaultWeight: 115,
+            defaultReps: 10,
+            setsCount: 3,
+            swaps: [
+              'Wide-Grip Lat Pulldown',
+              'Assisted Chin-Up Machine',
+              'Single-Arm Cable Pulldown',
+              'Cable Straight-Arm Pulldown'
+            ]
+          },
+          {
+            id: 'reverse_pec_deck_d5',
+            name: 'Reverse Pec Deck Rear Delt Fly',
+            muscle: 'Rear Delts & Upper Back',
+            cue: 'Push handles outward using rear shoulders rather than squeezing shoulder blades together.',
+            defaultWeight: 75,
+            defaultReps: 14,
+            setsCount: 3,
+            swaps: [
+              'Rope Cable Face Pull',
+              'Bent-Over Dumbbell Rear Delt Raise',
+              'Cable Rear Delt Fly',
+              'Chest-Supported Rear Delt Row'
+            ]
+          },
+          {
+            id: 'hammer_curl_d5',
+            name: 'Dumbbell Hammer Curl',
+            muscle: 'Brachialis, Biceps & Forearms',
+            cue: 'Neutral thumbs-up grip; control both the lift and lowering phase.',
+            defaultWeight: 25,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Cable Rope Hammer Curl',
+              'EZ-Bar Bicep Curl',
+              'Preacher Curl Machine',
+              'Cross-Body Dumbbell Curl'
+            ]
+          },
+          {
+            id: 'straight_bar_pushdown_d5',
+            name: 'Straight-Bar Cable Pushdown',
+            muscle: 'Triceps',
+            cue: 'Keep wrists neutral and elbows locked in place; press bar down smoothly.',
+            defaultWeight: 50,
+            defaultReps: 12,
+            setsCount: 3,
+            swaps: [
+              'Cable Rope Tricep Pushdown',
+              'Overhead Cable Rope Extension',
+              'Bench Dips (Weighted)',
+              'Single-Arm Reverse Cable Pushdown'
+            ]
+          }
+        ]
+      }
+    ];
+
+    const CARDIO_TYPES = [
+      { id: 'Running', label: 'Running', unitType: 'miles', unitLabel: 'Distance (Miles)', shortUnit: 'mi', placeholder: '1.00', step: '0.01', paceMode: 'pace_mi' },
+      { id: 'Biking', label: 'Biking', unitType: 'miles', unitLabel: 'Distance (Miles)', shortUnit: 'mi', placeholder: '5.00', step: '0.01', paceMode: 'speed_mph' },
+      { id: 'Treadmill Walk', label: 'Treadmill Walk', unitType: 'miles', unitLabel: 'Distance (Miles)', shortUnit: 'mi', placeholder: '1.50', step: '0.01', paceMode: 'pace_mi' },
+      { id: 'Row Indoor', label: 'Row Indoor', unitType: 'meters', unitLabel: 'Distance (Meters)', shortUnit: 'm', placeholder: '2000', step: '10', paceMode: 'pace_500m' },
+      { id: 'Swim', label: 'Swim', unitType: 'meters', unitLabel: 'Distance (Meters)', shortUnit: 'm', placeholder: '500', step: '25', paceMode: 'pace_100m' },
+      { id: 'Stair Stepper', label: 'Stair Stepper', unitType: 'floors', unitLabel: 'Floors Climbed', shortUnit: 'floors', placeholder: '45', step: '1', paceMode: 'floors_min' },
+      { id: 'Sauna', label: 'Sauna (Heat Recovery)', unitType: 'none', unitLabel: '', shortUnit: '', placeholder: '', step: '1', paceMode: 'none' }
+    ];
+
+    function getCardioMeta(typeId) {
+      return CARDIO_TYPES.find(t => t.id === typeId) || CARDIO_TYPES[0];
+    }
+
+    function formatCardioAmount(typeId, amountVal) {
+      const val = Number(amountVal) || 0;
+      if (val <= 0) return '';
+      const meta = getCardioMeta(typeId);
+      if (meta.unitType === 'none') return '';
+      if (meta.unitType === 'meters' || meta.unitType === 'floors') {
+        return `${Math.round(val).toLocaleString()} ${meta.shortUnit}`;
+      }
+      return `${val} ${meta.shortUnit}`;
+    }
+
+    // =========================================================================
+    // 2. PERSISTENT APP STATE & STORAGE
+    // =========================================================================
+    const STORAGE_KEY = 'the_process_state_v3';
+    const CLOUD_CFG_KEY = 'the_process_cloud_cfg_v1';
+
+    let state = {
+      activeTab: 'workout',
+      currentWeek: 2,
+      selectedDayId: 'd1',
+      activeSession: {}, // { [dayId]: { workoutTitle, exercises, setsByExId, effortByExId, notes } }
+      swapTargets: {},   // { [exerciseNameLower]: { weight, reps } }
+      customSwaps: {},   // { [exerciseId]: [ 'Custom Alt 1', ... ] }
+      history: [],       // Lifting workout logs
+      cardioLogs: [],    // Cardio & Sauna logs
+      weightLogs: [],    // Daily body weight logs: [{ id, date, timestamp, weight }]
+      exerciseAliases: {}, // { [sourceNameLower]: targetCanonicalName }
+      selectedPrExercise: '',
+      prTabMode: 'lifting',
+      selectedPrCardioType: '',
+      prSectionOpen: false,
+      weightChartOpen: false,
+      chatMessages: [
+        {
+          role: 'assistant',
+          text: 'Coach Chad here. Ready to execute today’s session with clean form and smart progression. Tap any quick check-in below or ask me anything!',
+          timestamp: ''
+        }
+      ],
+      geminiApiKey: '',
+      pendingSwapAsk: null, // { dayId, exIndex, exId, exName, muscle }
+      calendarYear: new Date().getFullYear(),
+      calendarMonth: new Date().getMonth(),
+      selectedCalendarDate: null,
+      stopwatchRunning: false,
+      stopwatchStartTimestamp: null,
+      stopwatchElapsedSec: 0,
+      lastUpdatedAt: 0
+    };
+
+    let cloudConfig = {
+      url: '',
+      anonKey: '',
+      userKey: 'default_athlete'
+    };
+
+    let timerInterval = null;
+    let cloudSyncTimer = null;
+
+    // =========================================================================
+    // 3. DATE, TIMESTAMP & FORMATTING HELPERS
+    // =========================================================================
+    function getLocalDateKey(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatDisplayDate(dateStr, timestampMs) {
+      let d = null;
+      if (timestampMs && !isNaN(Number(timestampMs))) {
+        d = new Date(Number(timestampMs));
+      } else if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const [yy, mm, dd] = dateStr.split('-').map(Number);
+        d = new Date(yy, mm - 1, dd, 12, 0, 0);
+      } else if (dateStr) {
+        const parsed = new Date(dateStr);
+        if (!isNaN(parsed.getTime())) d = parsed;
+      }
+      if (!d) return dateStr || 'Recent';
+
+      const monthShort = d.toLocaleString('en-US', { month: 'short' });
+      const dayNum = d.getDate();
+      if (timestampMs && !isNaN(Number(timestampMs))) {
+        const timeStr = d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
+        return `${monthShort} ${dayNum} • ${timeStr}`;
+      }
+      return `${monthShort} ${dayNum}`;
+    }
+
+    function formatNowChatTimestamp() {
+      const now = new Date();
+      const monthShort = now.toLocaleString('en-US', { month: 'short' });
+      const dayNum = now.getDate();
+      const timeStr = now.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `${monthShort} ${dayNum} • ${timeStr}`;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeJsAttr(str) {
+      return String(str === null || str === undefined ? '' : str)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
+    }
+
+    function parseFlexibleDateAndTs(rawDate, rawTs, rawId) {
+      const now = new Date();
+      const idMatch = String(rawId || '').match(/(?:^|\D)(\d{13})(?:\D|$)/);
+      const idTs = idMatch ? Number(idMatch[1]) : 0;
+
+      if (rawTs !== undefined && rawTs !== null && rawTs !== '' && !isNaN(Number(rawTs)) && Number(rawTs) > 946684800000) {
+        const d = new Date(Number(rawTs));
+        if (!isNaN(d.getTime())) {
+          return { date: getLocalDateKey(d), timestamp: d.getTime() };
+        }
+      }
+
+      const str = String(rawDate || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        const [yy, mm, dd] = str.split('-').map(Number);
+        const fallbackTs = idTs || new Date(yy, mm - 1, dd, 12, 0, 0).getTime();
+        return { date: str, timestamp: fallbackTs };
+      }
+
+      if (str) {
+        const cleaned = str.replace('•', ' ').replace(/\s+/g, ' ').trim();
+        let parsed = new Date(cleaned);
+        if (isNaN(parsed.getTime()) || parsed.getFullYear() < 2020) {
+          parsed = new Date(`${cleaned} ${now.getFullYear()}`);
+        }
+        if (!isNaN(parsed.getTime())) {
+          if (parsed.getTime() > now.getTime() + 86400000 * 30) {
+            parsed.setFullYear(parsed.getFullYear() - 1);
+          }
+          return { date: getLocalDateKey(parsed), timestamp: idTs || parsed.getTime() };
+        }
+      }
+
+      const fallbackDate = idTs ? new Date(idTs) : now;
+      return { date: getLocalDateKey(fallbackDate), timestamp: idTs || fallbackDate.getTime() };
+    }
+
+    function extractLegacyDurationSec(item) {
+      if (!item || typeof item !== 'object') return 0;
+      const secCandidates = [
+        item.durationSec,
+        item.durationSeconds,
+        item.seconds,
+        item.elapsedSec,
+        item.totalSeconds,
+        item.timeSec,
+        item.timeSeconds
+      ];
+      for (const val of secCandidates) {
+        const n = Number(val);
+        if (!isNaN(n) && n > 0) return Math.round(n);
+      }
+
+      const strCandidates = [
+        item.duration,
+        item.time,
+        item.durationText,
+        item.durationStr,
+        item.elapsed,
+        item.length
+      ];
+      for (const val of strCandidates) {
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          const parsed = parseDurationToSeconds(val);
+          if (parsed > 0) return parsed;
+        }
+      }
+
+      const minCandidates = [
+        item.durationMin,
+        item.durationMinutes,
+        item.minutes,
+        item.mins,
+        item.timeMin,
+        item.timeMinutes
+      ];
+      for (const val of minCandidates) {
+        const n = parseFloat(val);
+        if (!isNaN(n) && n > 0) return Math.round(n * 60);
+      }
+
+      const dist = Number(item.distance) || 0;
+      if (dist > 0 && typeof item.pace === 'string' && item.pace.includes(':')) {
+        const m = item.pace.match(/(\d+):(\d{2})/);
+        if (m) {
+          const secPerUnit = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+          if (secPerUnit > 0) {
+            const meta = getCardioMeta(item.type || 'Running');
+            if (meta.paceMode === 'pace_500m') return Math.round(secPerUnit * (dist / 500));
+            if (meta.paceMode === 'pace_100m') return Math.round(secPerUnit * (dist / 100));
+            return Math.round(secPerUnit * dist);
+          }
+        }
+      }
+      return 0;
+    }
+
+    function normalizeState() {
+      const now = new Date();
+      if (!Array.isArray(state.history)) state.history = [];
+      if (!Array.isArray(state.cardioLogs)) state.cardioLogs = [];
+      if (!Array.isArray(state.weightLogs)) state.weightLogs = [];
+      if (!Array.isArray(state.chatMessages) || state.chatMessages.length === 0) {
+        state.chatMessages = [
+          {
+            role: 'assistant',
+            text: 'Coach Chad here. Ready to execute today’s session with clean form and smart progression. Tap any quick check-in below or ask me anything!',
+            timestamp: ''
+          }
+        ];
+      }
+      if (!state.activeSession || typeof state.activeSession !== 'object') state.activeSession = {};
+      if (!state.swapTargets || typeof state.swapTargets !== 'object') state.swapTargets = {};
+      if (!state.customSwaps || typeof state.customSwaps !== 'object') state.customSwaps = {};
+      if (!state.exerciseAliases || typeof state.exerciseAliases !== 'object') state.exerciseAliases = {};
+
+      if (!Number.isInteger(state.calendarYear) || state.calendarYear < 2020 || state.calendarYear > 2100) {
+        state.calendarYear = now.getFullYear();
+      }
+      if (!Number.isInteger(state.calendarMonth) || state.calendarMonth < 0 || state.calendarMonth > 11) {
+        state.calendarMonth = now.getMonth();
+      }
+
+      state.history = state.history.map((w, idx) => {
+        const parsed = parseFlexibleDateAndTs(w.date, w.timestamp, w.id);
+        const exercises = Array.isArray(w.exercises)
+          ? w.exercises
+          : (Array.isArray(w.lifts) ? w.lifts : []);
+        let computedSets = 0;
+        let computedVol = 0;
+        exercises.forEach(ex => {
+          (ex.sets || []).forEach(s => {
+            computedSets += 1;
+            computedVol += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+          });
+        });
+        const title = w.workoutTitle || w.dayLabel || w.title || w.name || w.dayTitle
+          || (w.dayId ? getBaseDayById(w.dayId).title : 'Lifting Session');
+        return {
+          ...w,
+          id: w.id || `wk_${parsed.timestamp}_${idx}`,
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          workoutTitle: title,
+          dayLabel: w.dayLabel || title,
+          durationSec: extractLegacyDurationSec(w),
+          totalSets: Number(w.totalSets) || computedSets,
+          totalVolume: Math.round(Number(w.totalVolume) || computedVol),
+          exercises
+        };
+      });
+
+      state.cardioLogs = state.cardioLogs.map((c, idx) => {
+        const parsed = parseFlexibleDateAndTs(c.date, c.timestamp, c.id);
+        return {
+          ...c,
+          id: c.id || `cd_${parsed.timestamp}_${idx}`,
+          type: c.type || c.activity || 'Running',
+          location: c.location || c.environment || c.env || 'Inside',
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          durationSec: extractLegacyDurationSec(c),
+          distance: Number(c.distance) || 0
+        };
+      });
+
+      state.weightLogs = state.weightLogs.map((wt, idx) => {
+        const parsed = parseFlexibleDateAndTs(wt.date, wt.timestamp, wt.id);
+        return {
+          ...wt,
+          id: wt.id || `wt_${parsed.timestamp}_${idx}`,
+          date: parsed.date,
+          timestamp: parsed.timestamp,
+          weight: Number(wt.weight) || 0
+        };
+      }).filter(wt => wt.weight > 0);
+    }
+
+    function formatClock(totalSeconds) {
+      const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+      const hrs = Math.floor(sec / 3600);
+      const mins = Math.floor((sec % 3600) / 60);
+      const remSec = sec % 60;
+      if (hrs > 0) {
+        return `${hrs}:${String(mins).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
+      }
+      return `${mins}:${String(remSec).padStart(2, '0')}`;
+    }
+
+    function parseDurationToSeconds(raw) {
+      const str = String(raw || '').trim();
+      if (!str) return 0;
+      if (str.includes(':')) {
+        const parts = str.split(':').map(p => parseInt(p, 10) || 0);
+        if (parts.length === 2) return parts[0] * 60 + parts[1];
+        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      }
+      const mins = parseFloat(str);
+      return isNaN(mins) ? 0 : Math.round(mins * 60);
+    }
+
+    function computePaceLabel(type, distanceVal, durationSec) {
+      const dist = parseFloat(distanceVal);
+      if (!dist || dist <= 0 || !durationSec || durationSec <= 0) return '';
+      const meta = getCardioMeta(type);
+
+      if (meta.paceMode === 'speed_mph') {
+        const mph = dist / (durationSec / 3600);
+        return `${mph.toFixed(1)} mph`;
+      }
+      if (meta.paceMode === 'pace_500m') {
+        const secPer500 = Math.round(durationSec / (dist / 500));
+        const m = Math.floor(secPer500 / 60);
+        const s = secPer500 % 60;
+        return `${m}:${String(s).padStart(2, '0')} /500m`;
+      }
+      if (meta.paceMode === 'pace_100m') {
+        const secPer100 = Math.round(durationSec / (dist / 100));
+        const m = Math.floor(secPer100 / 60);
+        const s = secPer100 % 60;
+        return `${m}:${String(s).padStart(2, '0')} /100m`;
+      }
+      if (meta.paceMode === 'floors_min') {
+        const flPerMin = dist / (durationSec / 60);
+        return `${flPerMin.toFixed(1)} floors/min`;
+      }
+      if (meta.paceMode === 'pace_mi') {
+        const secPerMile = Math.round(durationSec / dist);
+        const paceMin = Math.floor(secPerMile / 60);
+        const paceSec = secPerMile % 60;
+        return `${paceMin}:${String(paceSec).padStart(2, '0')} /mi`;
+      }
+      return '';
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastBanner');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._hideTimer);
+      el._hideTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    // =========================================================================
+    // 4. INITIALIZATION, SETUP LINK & CLOUD SYNC
+    // =========================================================================
+    function parseSetupHashParams() {
+      try {
+        const hash = window.location.hash || '';
+        if (!hash.includes('setup=')) return;
+        const encoded = hash.split('setup=')[1].split('&')[0];
+        const decoded = JSON.parse(decodeURIComponent(atob(encoded)));
+        if (decoded.sbUrl) cloudConfig.url = decoded.sbUrl.trim();
+        if (decoded.sbKey) cloudConfig.anonKey = decoded.sbKey.trim();
+        if (decoded.userKey) cloudConfig.userKey = decoded.userKey.trim();
+        if (decoded.geminiKey) state.geminiApiKey = decoded.geminiKey.trim();
+        localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        showToast('Setup link applied!');
+      } catch (e) {
+        console.warn('Setup link parse skipped:', e);
+      }
+    }
+
+    function loadLocalState() {
+      try {
+        const rawCfg = localStorage.getItem(CLOUD_CFG_KEY);
+        if (rawCfg) {
+          cloudConfig = { ...cloudConfig, ...JSON.parse(rawCfg) };
+        }
+      } catch (e) {}
+
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = { ...state, ...parsed };
+        }
+      } catch (e) {
+        console.error('Error loading local state:', e);
+      }
+
+      parseSetupHashParams();
+      normalizeState();
+    }
+
+    function saveState(skipCloud = false) {
+      state.lastUpdatedAt = Date.now();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        console.error('Error saving local state:', e);
+      }
+      if (!skipCloud && cloudConfig.url && cloudConfig.anonKey) {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = setTimeout(() => pushStateToCloud(true), 900);
+      }
+    }
+
+    function updateCloudHeaderUI(statusText, isConnected) {
+      const pill = document.getElementById('headerCloudPill');
+      const txt = document.getElementById('headerCloudText');
+      if (!pill || !txt) return;
+      txt.textContent = statusText;
+      if (isConnected) {
+        pill.classList.add('cloud-ok');
+      } else {
+        pill.classList.remove('cloud-ok');
+      }
+    }
+
+    async function pullStateFromCloud(silent = true) {
+      if (!cloudConfig.url || !cloudConfig.anonKey) {
+        updateCloudHeaderUI('Local', false);
+        if (!silent) showToast('Enter Supabase URL and Key first');
+        return;
+      }
+      try {
+        updateCloudHeaderUI('Syncing...', true);
+        const cleanUrl = cloudConfig.url.trim().replace(/\/+$/, '');
+        const cleanUser = (cloudConfig.userKey || 'default_athlete').trim() || 'default_athlete';
+        const endpoint = `${cleanUrl}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(cleanUser)}&select=payload,updated_at`;
+        const res = await fetch(endpoint, {
+          headers: {
+            apikey: cloudConfig.anonKey.trim(),
+            Authorization: `Bearer ${cloudConfig.anonKey.trim()}`
+          }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length > 0 && rows[0].payload) {
+          const remote = rows[0].payload;
+          const localCount = (state.history?.length || 0) + (state.cardioLogs?.length || 0) + (state.weightLogs?.length || 0);
+          const remoteCount = (remote.history?.length || 0) + (remote.cardioLogs?.length || 0) + (remote.weightLogs?.length || 0);
+          const preserveApiKey = state.geminiApiKey;
+
+          // Prevent empty cloud row from wiping real local logs
+          if (remoteCount === 0 && localCount > 0) {
+            await pushStateToCloud(true);
+          } else if (!silent || (remote.lastUpdatedAt || 0) >= (state.lastUpdatedAt || 0) || localCount === 0) {
+            state = { ...state, ...remote };
+            if (!state.geminiApiKey && preserveApiKey) {
+              state.geminiApiKey = preserveApiKey;
+            }
+            normalizeState();
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            renderCurrentTab();
+          }
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast(`Pulled ${remote.history?.length || 0} workouts & ${remote.cardioLogs?.length || 0} cardio logs!`);
+        } else if ((state.history?.length || 0) + (state.cardioLogs?.length || 0) > 0) {
+          await pushStateToCloud(true);
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast('Uploaded local data to Cloud');
+        } else {
+          updateCloudHeaderUI('Cloud', true);
+          if (!silent) showToast(`Connected, but no saved row for "${cleanUser}"`);
+        }
+      } catch (err) {
+        console.warn('Cloud pull error:', err);
+        updateCloudHeaderUI('Cloud Err', false);
+        if (!silent) showToast(`Cloud pull failed (${err.message || 'check URL/Key'})`);
+      }
+    }
+
+    async function pushStateToCloud(silent = true) {
+      if (!cloudConfig.url || !cloudConfig.anonKey) return;
+      try {
+        const localCount = (state.history?.length || 0) + (state.cardioLogs?.length || 0) + (state.weightLogs?.length || 0);
+        if (localCount === 0) {
+          const checkUrl = `${cloudConfig.url.replace(/\/$/, '')}/rest/v1/the_process_state?user_key=eq.${encodeURIComponent(cloudConfig.userKey || 'default_athlete')}&select=payload`;
+          const checkRes = await fetch(checkUrl, {
+            headers: {
+              apikey: cloudConfig.anonKey,
+              Authorization: `Bearer ${cloudConfig.anonKey}`
+            }
+          });
+          if (checkRes.ok) {
+            const existing = await checkRes.json();
+            const remotePayload = existing?.[0]?.payload;
+            const remoteCount = (remotePayload?.history?.length || 0) + (remotePayload?.cardioLogs?.length || 0) + (remotePayload?.weightLogs?.length || 0);
+            if (remoteCount > 0) {
+              console.warn('Blocked empty local state from overwriting cloud data.');
+              if (!silent) showToast('Cloud has saved data — tap Pull Latest first');
+              return;
+            }
+          }
+        }
+
+        const endpoint = `${cloudConfig.url.replace(/\/$/, '')}/rest/v1/the_process_state?on_conflict=user_key`;
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: cloudConfig.anonKey,
+            Authorization: `Bearer ${cloudConfig.anonKey}`,
+            Prefer: 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify({
+            user_key: cloudConfig.userKey || 'default_athlete',
+            payload: state,
+            updated_at: new Date().toISOString()
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        updateCloudHeaderUI('Cloud', true);
+        if (!silent) showToast('Saved to Supabase Cloud');
+      } catch (err) {
+        console.warn('Cloud push error:', err);
+        updateCloudHeaderUI('Cloud Err', false);
+        if (!silent) showToast('Could not push to Cloud');
+      }
+    }
+
+    function openCloudSyncModal() {
+      const hasCloud = Boolean(cloudConfig.url && cloudConfig.anonKey);
+      const html = `
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-white">Cloud Sync & Setup</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Connect Supabase so your workouts, cardio, and weights automatically sync across devices and survive browser cache refreshes.</p>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Supabase Project URL</label>
+            <input id="sbUrlInput" class="text-input" placeholder="https://xxxx.supabase.co" value="${escapeHtml(cloudConfig.url)}" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Supabase Publishable / Anon Key</label>
+            <input id="sbKeyInput" class="text-input" placeholder="eyJ..." value="${escapeHtml(cloudConfig.anonKey)}" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Profile Key (User ID)</label>
+            <input id="sbUserInput" class="text-input" placeholder="default_athlete" value="${escapeHtml(cloudConfig.userKey)}" />
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <button class="btn-primary w-full" onclick="saveCloudSettings()">Save & Push</button>
+            <button class="btn-secondary w-full" onclick="pullLatestFromModal()">Pull Latest</button>
+          </div>
+          ${hasCloud ? `
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button class="btn-secondary w-full" onclick="copySetupLink()">Copy Setup Link</button>
+              <button class="btn-secondary w-full" onclick="forceReloadAppUpdate()">Reload App Update</button>
+            </div>
+          ` : `
+            <button class="btn-secondary w-full" onclick="forceReloadAppUpdate()">Reload App Update</button>
+          `}
+        </div>
+      `;
+      openModal(html);
+    }
+
+    function saveCloudSettings() {
+      cloudConfig.url = (document.getElementById('sbUrlInput')?.value || '').trim();
+      cloudConfig.anonKey = (document.getElementById('sbKeyInput')?.value || '').trim();
+      cloudConfig.userKey = (document.getElementById('sbUserInput')?.value || 'default_athlete').trim() || 'default_athlete';
+      localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
+      closeModal();
+      pushStateToCloud(false);
+    }
+
+    async function pullLatestFromModal() {
+      const urlVal = (document.getElementById('sbUrlInput')?.value || cloudConfig.url || '').trim().replace(/\/+$/, '');
+      const keyVal = (document.getElementById('sbKeyInput')?.value || cloudConfig.anonKey || '').trim();
+      const userVal = (document.getElementById('sbUserInput')?.value || cloudConfig.userKey || 'default_athlete').trim() || 'default_athlete';
+      if (!urlVal || !keyVal) {
+        showToast('Enter your Supabase URL and Key first');
+        return;
+      }
+      cloudConfig.url = urlVal;
+      cloudConfig.anonKey = keyVal;
+      cloudConfig.userKey = userVal;
+      localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cloudConfig));
+      showToast('Pulling from Supabase...');
+      closeModal();
+      await pullStateFromCloud(false);
+    }
+
+    function copySetupLink() {
+      const payload = {
+        sbUrl: cloudConfig.url,
+        sbKey: cloudConfig.anonKey,
+        userKey: cloudConfig.userKey,
+        geminiKey: state.geminiApiKey || ''
+      };
+      const encoded = btoa(encodeURIComponent(JSON.stringify(payload)));
+      const setupUrl = `${window.location.origin}${window.location.pathname}#setup=${encoded}`;
+      const temp = document.createElement('textarea');
+      temp.value = setupUrl;
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand('copy');
+      document.body.removeChild(temp);
+      showToast('Setup link copied! Open in Safari & Add to Home Screen.');
+    }
+
+    function forceReloadAppUpdate() {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      window.location.href = `${base}?v=${Date.now()}`;
+    }
+
+    // =========================================================================
+    // 5. SESSION STOPWATCH (WALL-CLOCK ACCURATE, MANUAL START/PAUSE/RESUME)
+    // =========================================================================
+    function getElapsedSessionSeconds() {
+      if (state.stopwatchRunning && state.stopwatchStartTimestamp) {
+        return Math.max(0, Math.floor((Date.now() - state.stopwatchStartTimestamp) / 1000));
+      }
+      return Math.max(0, Math.floor(state.stopwatchElapsedSec || 0));
+    }
+
+    function startOrResumeWorkoutTimer() {
+      if (state.stopwatchRunning) return;
+      const base = state.stopwatchElapsedSec || 0;
+      state.stopwatchStartTimestamp = Date.now() - base * 1000;
+      state.stopwatchRunning = true;
+      saveState();
+      updateTimerUI();
+      if (state.activeTab === 'workout') renderWorkoutTab();
+    }
+
+    function pauseWorkoutTimer() {
+      if (!state.stopwatchRunning) return;
+      state.stopwatchElapsedSec = getElapsedSessionSeconds();
+      state.stopwatchRunning = false;
+      state.stopwatchStartTimestamp = null;
+      saveState();
+      updateTimerUI();
+      if (state.activeTab === 'workout') renderWorkoutTab();
+    }
+
+    function resetWorkoutTimer() {
+      state.stopwatchRunning = false;
+      state.stopwatchStartTimestamp = null;
+      state.stopwatchElapsedSec = 0;
+      saveState();
+      updateTimerUI();
+      if (state.activeTab === 'workout') renderWorkoutTab();
+    }
+
+    function updateTimerUI() {
+      const pill = document.getElementById('headerSessionPill');
+      const txt = document.getElementById('headerSessionText');
+      const bannerTimer = document.getElementById('sessionBannerTimer');
+      const elapsed = getElapsedSessionSeconds();
+
+      if (pill && txt) {
+        pill.classList.remove('session-active', 'session-paused');
+        if (state.stopwatchRunning) {
+          pill.classList.add('session-active');
+          txt.textContent = formatClock(elapsed);
+        } else if (elapsed > 0) {
+          pill.classList.add('session-paused');
+          txt.textContent = `Paused ${formatClock(elapsed)}`;
+        } else {
+          txt.textContent = 'Ready';
+        }
+      }
+      if (bannerTimer) {
+        bannerTimer.textContent = formatClock(elapsed);
+      }
+    }
+
+    // =========================================================================
+    // 6. SMART WEIGHT HYDRATION, PR SPARKLINES & DYNAMIC COACH GUIDANCE
+    // =========================================================================
+    function getBaseDayById(dayId) {
+      return PROGRAM_DAYS.find(d => d.id === dayId) || PROGRAM_DAYS[0];
+    }
+
+    function hydrateTargetsFromHistory(exerciseName, exerciseId, fallbackWeight, fallbackReps) {
+      const canonLower = getCanonicalExerciseName(exerciseName).toLowerCase();
+      const rawLower = (exerciseName || '').trim().toLowerCase();
+
+      if (state.swapTargets) {
+        const directTarget = state.swapTargets[canonLower] || state.swapTargets[rawLower];
+        if (directTarget && (Number(directTarget.weight) > 0 || Number(directTarget.reps) > 0)) {
+          return {
+            weight: Number(directTarget.weight) || 0,
+            reps: Number(directTarget.reps) || fallbackReps
+          };
+        }
+      }
+
+      for (const w of (state.history || [])) {
+        if (!Array.isArray(w.exercises)) continue;
+        for (const ex of w.exercises) {
+          const exCanonLower = getCanonicalExerciseName(ex.name).toLowerCase();
+          const exRawLower = (ex.name || '').trim().toLowerCase();
+          const nameMatches = canonLower && (exCanonLower === canonLower || exRawLower === rawLower);
+          const idMatches = exerciseId && ex.id === exerciseId;
+
+          if ((nameMatches || idMatches) && Array.isArray(ex.sets) && ex.sets.length > 0) {
+            const validSets = ex.sets.filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0);
+            if (validSets.length > 0) {
+              const refSet = validSets[0];
+              return {
+                weight: Number(refSet.weight) || 0,
+                reps: Number(refSet.reps) || fallbackReps
+              };
+            }
+          }
+        }
+      }
+
+      return {
+        weight: fallbackWeight,
+        reps: fallbackReps
+      };
+    }
+
+    function ensureDaySession(dayId) {
+      const baseDay = getBaseDayById(dayId);
+      if (!state.activeSession || typeof state.activeSession !== 'object') {
+        state.activeSession = {};
+      }
+      if (!state.activeSession[dayId]) {
+        const exercises = baseDay.exercises.map(ex => ({ ...ex }));
+        const setsByExId = {};
+        const effortByExId = {};
+        exercises.forEach(ex => {
+          const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
+          setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
+            weight: hydrated.weight,
+            reps: hydrated.reps,
+            done: false
+          }));
+          effortByExId[ex.id] = 3;
+        });
+        state.activeSession[dayId] = {
+          workoutTitle: baseDay.title,
+          exercises,
+          setsByExId,
+          effortByExId,
+          notes: ''
+        };
+      } else {
+        const sess = state.activeSession[dayId];
+        if (!Array.isArray(sess.exercises) || sess.exercises.length === 0) {
+          sess.exercises = baseDay.exercises.map(ex => ({ ...ex }));
+        }
+        if (!sess.setsByExId || typeof sess.setsByExId !== 'object') sess.setsByExId = {};
+        if (!sess.effortByExId || typeof sess.effortByExId !== 'object') sess.effortByExId = {};
+        sess.exercises.forEach(ex => {
+          if (!Array.isArray(sess.setsByExId[ex.id]) || sess.setsByExId[ex.id].length === 0) {
+            const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
+            sess.setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
+              weight: hydrated.weight,
+              reps: hydrated.reps,
+              done: false
+            }));
+          }
+          if (!sess.effortByExId[ex.id]) sess.effortByExId[ex.id] = 3;
+        });
+      }
+      return state.activeSession[dayId];
+    }
+
+    function getCanonicalExerciseName(rawName) {
+      let current = (rawName || '').trim();
+      if (!current) return '';
+      const visited = new Set();
+      while (state.exerciseAliases && state.exerciseAliases[current.toLowerCase()]) {
+        const lower = current.toLowerCase();
+        if (visited.has(lower)) break;
+        visited.add(lower);
+        current = state.exerciseAliases[lower];
+      }
+      return current;
+    }
+
+    function calculateEpley1RM(weight, reps) {
+      const w = Number(weight) || 0;
+      const r = Number(reps) || 0;
+      if (w <= 0 || r <= 0) return 0;
+      if (r === 1) return Math.round(w);
+      return Math.round(w * (1 + r / 30));
+    }
+
+    function getExercisePrStats(exerciseName) {
+      const canonical = getCanonicalExerciseName(exerciseName);
+      const targetLower = canonical.toLowerCase();
+      if (!targetLower) return null;
+
+      let bestWeight = 0;
+      let bestWeightReps = 0;
+      let bestWeightDate = '';
+      let bestEst1RM = 0;
+      let bestEst1RMDate = '';
+      let bestBwReps = 0;
+      let bestBwRepsDate = '';
+      const sessions = [];
+
+      const chronological = [...(state.history || [])].reverse();
+      chronological.forEach(w => {
+        if (!Array.isArray(w.exercises)) return;
+        const matchingExs = w.exercises.filter(ex => getCanonicalExerciseName(ex.name).toLowerCase() === targetLower);
+        if (matchingExs.length === 0) return;
+
+        let sessionTopWeight = 0;
+        let sessionTopReps = 0;
+        let sessionBest1RM = 0;
+        let sessionMaxReps = 0;
+        let sessionEffort = 3;
+        const setsSummary = [];
+
+        matchingExs.forEach(ex => {
+          sessionEffort = Number(ex.effort) || sessionEffort;
+          (ex.sets || []).forEach(s => {
+            const wt = Number(s.weight) || 0;
+            const rp = Number(s.reps) || 0;
+            if (wt <= 0 && rp <= 0) return;
+            setsSummary.push(wt > 0 ? `${wt}×${rp}` : `${rp} reps`);
+
+            if (rp > sessionMaxReps) sessionMaxReps = rp;
+            if (wt > sessionTopWeight || (wt === sessionTopWeight && rp > sessionTopReps)) {
+              sessionTopWeight = wt;
+              sessionTopReps = rp;
+            }
+            const est = calculateEpley1RM(wt, rp);
+            if (est > sessionBest1RM) sessionBest1RM = est;
+
+            if (wt > bestWeight || (wt === bestWeight && rp > bestWeightReps)) {
+              bestWeight = wt;
+              bestWeightReps = rp;
+              bestWeightDate = w.date;
+            }
+            if (est > bestEst1RM) {
+              bestEst1RM = est;
+              bestEst1RMDate = w.date;
+            }
+            if (wt === 0 && rp > bestBwReps) {
+              bestBwReps = rp;
+              bestBwRepsDate = w.date;
+            }
+          });
+        });
+
+        if (setsSummary.length > 0) {
+          sessions.push({
+            date: w.date,
+            timestamp: w.timestamp,
+            topWeight: sessionTopWeight,
+            topReps: sessionTopReps,
+            best1RM: sessionBest1RM,
+            maxReps: sessionMaxReps,
+            effort: sessionEffort,
+            setsText: setsSummary.join(', ')
+          });
+        }
+      });
+
+      const isBodyweightOnly = bestWeight === 0 && bestBwReps > 0;
+      return {
+        name: canonical,
+        isBodyweightOnly,
+        bestWeight,
+        bestWeightReps,
+        bestWeightDate,
+        bestEst1RM,
+        bestEst1RMDate,
+        bestBwReps,
+        bestBwRepsDate,
+        sessions
+      };
+    }
+
+    function buildSparklineSvg(values, strokeColor = '#10b981') {
+      if (!Array.isArray(values) || values.length === 0) {
+        return `<div class="text-xs text-slate-500 text-center py-4">Log at least 1 session to build trend chart</div>`;
+      }
+      const w = 300;
+      const h = 68;
+      const padX = 12;
+      const padY = 12;
+      const minVal = Math.min(...values);
+      const maxVal = Math.max(...values);
+      const span = maxVal - minVal || 1;
+
+      const coords = values.map((val, idx) => {
+        const x = values.length === 1
+          ? w / 2
+          : padX + (idx / (values.length - 1)) * (w - padX * 2);
+        const y = values.length === 1
+          ? h / 2
+          : h - padY - ((val - minVal) / span) * (h - padY * 2);
+        return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), val };
+      });
+
+      const polyPoints = coords.map(c => `${c.x},${c.y}`).join(' ');
+      const areaPoints = `${coords[0].x},${h - 4} ${polyPoints} ${coords[coords.length - 1].x},${h - 4}`;
+      const gradId = `sparkGrad_${strokeColor.replace(/[^a-zA-Z0-9]/g, '')}`;
+      const circles = coords.map((c, idx) => {
+        const isLast = idx === coords.length - 1;
+        return `<circle cx="${c.x}" cy="${c.y}" r="${isLast ? 4 : 2.8}" fill="${strokeColor}" stroke="#0b1120" stroke-width="1.5" />`;
+      }).join('');
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-16 overflow-visible">
+          <defs>
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="${strokeColor}" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          ${coords.length > 1 ? `<polygon points="${areaPoints}" fill="url(#${gradId})" />` : ''}
+          ${coords.length > 1 ? `<polyline fill="none" stroke="${strokeColor}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />` : ''}
+          ${circles}
+        </svg>
+      `;
+    }
+
+    function getCardioPrStats(typeId) {
+      const meta = getCardioMeta(typeId);
+      const matching = (state.cardioLogs || [])
+        .filter(c => c.type === typeId)
+        .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+
+      const isLowerBetter = meta.paceMode === 'pace_mi' || meta.paceMode === 'pace_500m' || meta.paceMode === 'pace_100m';
+      const isHigherBetter = meta.paceMode === 'speed_mph' || meta.paceMode === 'floors_min';
+
+      let totalDurationSec = 0;
+      let longestDurationSec = 0;
+      let longestDurationDate = '';
+      let bestDistance = 0;
+      let bestDistanceDate = '';
+      let bestPaceMetric = null;
+      let bestPaceLabel = '';
+      let bestPaceDate = '';
+
+      const sessions = matching.map(c => {
+        const dur = Number(c.durationSec) || 0;
+        const dist = Number(c.distance) || 0;
+        totalDurationSec += dur;
+
+        if (dur > longestDurationSec) {
+          longestDurationSec = dur;
+          longestDurationDate = c.date;
+        }
+        if (dist > bestDistance) {
+          bestDistance = dist;
+          bestDistanceDate = c.date;
+        }
+
+        let metricVal = null;
+        if (dist > 0 && dur > 0) {
+          if (meta.paceMode === 'pace_mi') metricVal = dur / dist;
+          else if (meta.paceMode === 'pace_500m') metricVal = dur / (dist / 500);
+          else if (meta.paceMode === 'pace_100m') metricVal = dur / (dist / 100);
+          else if (meta.paceMode === 'speed_mph') metricVal = dist / (dur / 3600);
+          else if (meta.paceMode === 'floors_min') metricVal = dist / (dur / 60);
+
+          if (metricVal !== null && isFinite(metricVal)) {
+            const isBetter = bestPaceMetric === null
+              || (isLowerBetter && metricVal < bestPaceMetric)
+              || (isHigherBetter && metricVal > bestPaceMetric);
+            if (isBetter) {
+              bestPaceMetric = metricVal;
+              bestPaceLabel = computePaceLabel(typeId, dist, dur);
+              bestPaceDate = c.date;
+            }
+          }
+        }
+
+        return {
+          date: c.date,
+          timestamp: c.timestamp,
+          durationSec: dur,
+          distance: dist,
+          location: c.location || '',
+          paceLabel: dist > 0 ? computePaceLabel(typeId, dist, dur) : ''
+        };
+      });
+
+      const hasDistanceData = meta.unitType !== 'none' && sessions.some(s => s.distance > 0);
+      const sparkValues = sessions.slice(-10).map(s => {
+        if (hasDistanceData) return s.distance;
+        return Number((s.durationSec / 60).toFixed(1));
+      });
+      const sparkLabel = hasDistanceData
+        ? (meta.unitType === 'floors' ? 'Floors Climbed' : `Distance (${meta.shortUnit})`)
+        : 'Duration (min)';
+
+      return {
+        typeId,
+        meta,
+        sessions,
+        sessionsCount: sessions.length,
+        totalDurationSec,
+        longestDurationSec,
+        longestDurationDate,
+        bestDistance,
+        bestDistanceDate,
+        bestPaceMetric,
+        bestPaceLabel,
+        bestPaceDate,
+        isLowerBetter,
+        isHigherBetter,
+        sparkValues,
+        sparkLabel
+      };
+    }
+
+    function getAllLoggedExerciseNames() {
+      const seen = new Map();
+      PROGRAM_DAYS.forEach(d => {
+        d.exercises.forEach(ex => {
+          const canon = getCanonicalExerciseName(ex.name);
+          if (canon) seen.set(canon.toLowerCase(), canon);
+        });
+      });
+      (state.history || []).forEach(w => {
+        (w.exercises || []).forEach(ex => {
+          const canon = getCanonicalExerciseName(ex.name);
+          if (canon) seen.set(canon.toLowerCase(), canon);
+        });
+      });
+      return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+    }
+
+    function parseWorkoutWeekDay(w) {
+      const label = `${w?.dayLabel || ''} ${w?.workoutTitle || ''}`.trim();
+      const m = label.match(/\bW(\d+)\s*D(\d+)\b/i);
+      if (m) {
+        return { week: parseInt(m[1], 10), dayNum: parseInt(m[2], 10) };
+      }
+      if (Number.isInteger(w?.weekNum) && w.weekNum > 0) {
+        const inferredId = inferWorkoutDayId(w);
+        const idx = PROGRAM_DAYS.findIndex(d => d.id === inferredId);
+        if (idx !== -1) return { week: w.weekNum, dayNum: idx + 1 };
+      }
+      return null;
+    }
+
+    function inferWorkoutDayId(w) {
+      if (w?.dayId && PROGRAM_DAYS.some(d => d.id === w.dayId)) {
+        return w.dayId;
+      }
+      const text = `${w?.dayLabel || ''} ${w?.workoutTitle || ''}`.toLowerCase();
+      const dMatch = text.match(/\bd([1-5])\b/);
+      if (dMatch) return `d${dMatch[1]}`;
+      if (text.includes('push')) return 'd1';
+      if (text.includes('pull')) return 'd2';
+      if (text.includes('leg')) return 'd3';
+      if (text.includes('upper a') || text.includes('chest/arms')) return 'd4';
+      if (text.includes('upper b') || text.includes('back/arms')) return 'd5';
+      return '';
+    }
+
+    function isDayCompletedInCurrentWeek(dayId) {
+      const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === dayId);
+      if (dayIdx === -1) return false;
+      const dayNum = dayIdx + 1;
+      const history = state.history || [];
+
+      // 1. Direct match on explicit week/day tags (e.g., "W2 D1 • ...")
+      const hasExplicitMatch = history.some(w => {
+        const parsed = parseWorkoutWeekDay(w);
+        return parsed && parsed.week === state.currentWeek && parsed.dayNum === dayNum;
+      });
+      if (hasExplicitMatch) return true;
+
+      // 2. Fallback for workouts logged earlier in the current cycle (untagged or still carrying previous week's tag)
+      const currWeekTagged = history
+        .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
+        .filter(x => x.parsed && x.parsed.week === state.currentWeek);
+
+      if (currWeekTagged.length > 0) {
+        const maxTaggedDay = Math.max(...currWeekTagged.map(x => x.parsed.dayNum));
+        const maxTaggedTs = Math.max(...currWeekTagged.map(x => Number(x.w.timestamp) || 0));
+        const prevWeekLaterDays = history
+          .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
+          .filter(x => x.parsed && x.parsed.week === state.currentWeek - 1 && x.parsed.dayNum > dayNum);
+        const prevWeekBoundaryTs = prevWeekLaterDays.length
+          ? Math.max(...prevWeekLaterDays.map(x => Number(x.w.timestamp) || 0))
+          : 0;
+
+        if (dayNum < maxTaggedDay && maxTaggedTs > 0) {
+          return history.some(w => {
+            const wParsed = parseWorkoutWeekDay(w);
+            if (wParsed && wParsed.week !== state.currentWeek - 1) return false;
+            if (inferWorkoutDayId(w) !== dayId) return false;
+            const ts = Number(w.timestamp) || 0;
+            return ts > prevWeekBoundaryTs && ts <= maxTaggedTs && (maxTaggedTs - ts) <= 7 * 86400000;
+          });
+        }
+      }
+
+      return false;
+    }
+
+    function getNextScheduledDayId() {
+      for (const d of PROGRAM_DAYS) {
+        if (!isDayCompletedInCurrentWeek(d.id)) {
+          return d.id;
+        }
+      }
+      return PROGRAM_DAYS[0].id;
+    }
+
+    function getSplitCategory(dayId) {
+      if (dayId === 'd1' || dayId === 'd4') return 'upper_push';
+      if (dayId === 'd2' || dayId === 'd5') return 'upper_pull';
+      return 'lower';
+    }
+
+    function getCoachRoutineGuidance(day) {
+      const nextScheduledId = getNextScheduledDayId();
+      const isPreviewingAhead = day.id !== nextScheduledId && !isDayCompletedInCurrentWeek(day.id);
+      const nextScheduledDay = getBaseDayById(nextScheduledId);
+      const previewTag = isPreviewingAhead ? `Preview • Next Up: ${nextScheduledDay.shortLabel}` : '';
+
+      const recent = (state.history || []).slice(0, 2);
+      if (recent.length === 0) {
+        return {
+          badge: previewTag || 'Push Heavy • Establish Baselines',
+          tone: 'emerald',
+          message: `Coach Chad: Start with clean, controlled reps on ${day.shortLabel} today and leave 1–2 reps in the tank so we dial in your baseline weights.`
+        };
+      }
+
+      let maxEffortExercises = 0;
+      recent.forEach(w => {
+        (w.exercises || []).forEach(ex => {
+          if (Number(ex.effort) >= 5) maxEffortExercises += 1;
+        });
+      });
+
+      const lastWorkout = recent[0];
+      const lastEfforts = (lastWorkout.exercises || []).map(e => Number(e.effort) || 3);
+      const lastAvgEffort = lastEfforts.length
+        ? lastEfforts.reduce((a, b) => a + b, 0) / lastEfforts.length
+        : 3;
+
+      if (lastAvgEffort <= 3.1 && maxEffortExercises === 0) {
+        return {
+          badge: previewTag || 'Recharged • Push Heavy Today',
+          tone: 'emerald',
+          message: `Coach Chad: You kept your effort controlled (${lastAvgEffort.toFixed(1)}/5) last session, so your nervous system is fresh. Aim to bump weights by 2.5–5 lbs or add 1–2 reps on your top sets today.`
+        };
+      }
+
+      if (maxEffortExercises >= 4) {
+        const lastSplit = getSplitCategory(lastWorkout.dayId || '');
+        const currSplit = getSplitCategory(day.id);
+        if (lastSplit && currSplit && lastSplit !== currSplit) {
+          return {
+            badge: previewTag || 'Steady Effort 3–4/5 • Fresh Muscles',
+            tone: 'sky',
+            message: `Coach Chad: You pushed ${maxEffortExercises} exercises to 5/5 over your last two workouts, though ${day.shortLabel} trains fresh muscle groups today. Keep effort around 3.5–4/5 with 1–2 reps left in the tank so systemic recovery stays on track.`
+          };
+        }
+        return {
+          badge: previewTag || 'Pull Back • Keep Effort Around 3/5',
+          tone: 'amber',
+          message: `Coach Chad: You pushed ${maxEffortExercises} exercises to max effort (5/5) over your last two workouts. Stick with your current weights today and stop each set feeling like you still have 2 solid reps left so your body can recover.`
+        };
+      }
+
+      if (day.id === 'd4' || day.id === 'd5') {
+        return {
+          badge: previewTag || 'Controlled Pace • Effort 3.5–4/5',
+          tone: 'emerald',
+          message: `Coach Chad: Late-week ${day.shortLabel} volume session—focus on crisp mind-muscle tension, crisp tempo, and steady reps without grinding to failure.`
+        };
+      }
+
+      return {
+        badge: previewTag || 'Push Heavy • Aim to Level Up',
+        tone: 'emerald',
+        message: `Coach Chad: Recovery looks solid. Attack your main compound lifts on ${day.shortLabel} and look to beat last session by 1 rep or 2.5–5 lbs where form stays locked in.`
+      };
+    }
+
+    // =========================================================================
+    // 7. WORKOUT TAB RENDERING & ACTIONS
+    // =========================================================================
+    function renderWorkoutTab() {
+      const day = getBaseDayById(state.selectedDayId);
+      const session = ensureDaySession(day.id);
+      const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === day.id);
+      const weekDayCode = `W${state.currentWeek} D${dayIdx + 1}`;
+      const guidance = getCoachRoutineGuidance(day);
+      const elapsed = getElapsedSessionSeconds();
+
+      const tilesHtml = PROGRAM_DAYS.map((d, idx) => {
+        const isSelected = d.id === day.id;
+        const isDone = isDayCompletedInCurrentWeek(d.id);
+        const code = `${isDone ? '✓ ' : ''}W${state.currentWeek} D${idx + 1}`;
+        return `
+          <button class="day-tile ${isSelected ? 'active' : ''} ${isDone ? 'completed' : ''}" onclick="selectWorkoutDay('${d.id}')">
+            <div class="day-tile-sub">${code}</div>
+            <div class="day-tile-name">${escapeHtml(d.shortLabel)}</div>
+          </button>
+        `;
+      }).join('');
+
+      let timerActionHtml = '';
+      if (state.stopwatchRunning) {
+        timerActionHtml = `
+          <button class="btn-secondary" style="border-color:rgba(245,158,11,0.45);color:#fcd34d;" onclick="pauseWorkoutTimer()">
+            ❚❚ Pause
+          </button>
+        `;
+      } else if (elapsed > 0) {
+        timerActionHtml = `
+          <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">
+            ▶ Resume
+          </button>
+        `;
+      } else {
+        timerActionHtml = `
+          <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">
+            ▶ Start Workout
+          </button>
+        `;
+      }
+
+      const exercisesHtml = session.exercises.map((ex, exIdx) => {
+        const sets = session.setsByExId[ex.id] || [];
+        const effort = session.effortByExId[ex.id] || 3;
+
+        const setsRowsHtml = sets.map((s, sIdx) => `
+          <div class="set-row">
+            <div class="set-num">${sIdx + 1}</div>
+            <input
+              type="number"
+              inputmode="decimal"
+              class="num-input"
+              value="${escapeHtml(s.weight)}"
+              onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
+            />
+            <input
+              type="number"
+              inputmode="numeric"
+              class="num-input"
+              value="${escapeHtml(s.reps)}"
+              onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'reps', this.value)"
+            />
+            <button
+              class="check-btn ${s.done ? 'done' : ''}"
+              onclick="toggleSetDone('${day.id}', '${ex.id}', ${sIdx})"
+              aria-label="Mark set complete"
+            >✓</button>
+            <button
+              class="del-set-btn"
+              onclick="confirmRemoveSet('${day.id}', '${ex.id}', ${sIdx})"
+              aria-label="Delete set"
+            >✕</button>
+          </div>
+        `).join('');
+
+        const effortPillsHtml = [1, 2, 3, 4, 5].map(val => `
+          <button
+            class="effort-pill ${effort === val ? 'active' : ''} ${val === 5 ? 'max-effort' : ''}"
+            onclick="setExerciseEffort('${day.id}', '${ex.id}', ${val})"
+          >${val}</button>
+        `).join('');
+
+        return `
+          <div class="card">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <h3 class="text-base font-extrabold text-white">${escapeHtml(ex.name)}</h3>
+                  <button
+                    class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 text-[11px] font-bold text-slate-300 flex items-center justify-center shrink-0"
+                    onclick="openExerciseCueModal('${day.id}', ${exIdx})"
+                    title="Form cue"
+                  >i</button>
+                  <button
+                    class="px-1.5 h-5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[10px] font-bold text-emerald-300 flex items-center justify-center shrink-0"
+                    onclick="openExercisePrModal('${escapeJsAttr(ex.name)}')"
+                    title="View PRs & History"
+                  >📈 PR</button>
+                </div>
+                <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(ex.muscle)}</div>
+              </div>
+              <button class="btn-secondary shrink-0" onclick="openSwapExerciseModal('${day.id}', ${exIdx})">
+                ⇄ Swap
+              </button>
+            </div>
+
+            <div class="set-grid-header">
+              <span>SET</span>
+              <span>WEIGHT</span>
+              <span>REPS</span>
+              <span>DONE</span>
+              <span></span>
+            </div>
+
+            ${setsRowsHtml}
+
+            <div class="mt-2">
+              <button class="btn-secondary w-full" onclick="addSetToExercise('${day.id}', '${ex.id}')">
+                + Add Set
+              </button>
+            </div>
+
+            <div class="effort-row">
+              <span class="text-xs font-semibold text-slate-400">Effort (1 Easy – 5 Max)</span>
+              <div class="effort-pills">${effortPillsHtml}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const html = `
+        <!-- Week Day Selector Tiles -->
+        <div class="day-scroller">${tilesHtml}</div>
+
+        <!-- Session Timer Banner -->
+        <div class="session-banner">
+          <div>
+            <div class="text-[11px] font-extrabold tracking-wider uppercase text-emerald-400">
+              ${state.stopwatchRunning ? 'WORKOUT IN PROGRESS' : elapsed > 0 ? 'SESSION PAUSED' : 'WORKOUT SESSION'}
+            </div>
+            <div class="text-xs text-slate-300 mt-0.5">
+              ${state.stopwatchRunning || elapsed > 0
+                ? `Elapsed Time: <strong id="sessionBannerTimer" class="text-white font-extrabold">${formatClock(elapsed)}</strong>`
+                : 'Tap Start Workout to begin tracking session duration'}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${timerActionHtml}
+          </div>
+        </div>
+
+        <!-- Routine Overview & Dynamic Coach Guidance -->
+        <div class="card">
+          <div class="flex items-center justify-between gap-2">
+            <span class="badge-chip">${weekDayCode}</span>
+            <button class="btn-secondary" onclick="openSwapRoutineModal('${day.id}')">⇄ Swap Routine</button>
+          </div>
+          <div class="mt-2.5">
+            <span class="badge-chip ${guidance.tone === 'amber' ? 'badge-amber' : guidance.tone === 'sky' ? 'badge-sky' : ''}">
+              ${escapeHtml(guidance.badge)}
+            </span>
+          </div>
+          <h2 class="text-xl font-extrabold text-white mt-2 leading-snug">${escapeHtml(session.workoutTitle)}</h2>
+          <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">${escapeHtml(day.warmup)}</p>
+          <div class="coach-note-box ${guidance.tone}">
+            ${escapeHtml(guidance.message)}
+          </div>
+        </div>
+
+        <!-- Exercises -->
+        ${exercisesHtml}
+
+        <!-- Session Notes & Complete Workout -->
+        <div class="card space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Session Notes (Optional)</label>
+            <textarea
+              rows="2"
+              class="textarea-input"
+              placeholder="Energy levels, PRs, machine adjustments..."
+              onchange="updateSessionNotes('${day.id}', this.value)"
+            >${escapeHtml(session.notes || '')}</textarea>
+          </div>
+          <button class="btn-primary w-full py-3.5 text-base" onclick="completeWorkout('${day.id}')">
+            ✓ Complete & Log Workout
+          </button>
+        </div>
+      `;
+
+      document.getElementById('appMain').innerHTML = html;
+    }
+
+    function selectWorkoutDay(dayId) {
+      state.selectedDayId = dayId;
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function updateSetValue(dayId, exId, setIdx, field, rawVal) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId];
+      if (!sets || !sets[setIdx]) return;
+      const numVal = parseFloat(rawVal);
+      sets[setIdx][field] = isNaN(numVal) ? 0 : numVal;
+
+      const exObj = session.exercises.find(e => e.id === exId);
+      if (exObj) {
+        const key = exObj.name.trim().toLowerCase();
+        state.swapTargets[key] = {
+          weight: sets[setIdx].weight,
+          reps: sets[setIdx].reps
+        };
+      }
+      saveState();
+    }
+
+    function toggleSetDone(dayId, exId, setIdx) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId];
+      if (!sets || !sets[setIdx]) return;
+      sets[setIdx].done = !sets[setIdx].done;
+      // Intentionally does NOT auto-start the session timer
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function addSetToExercise(dayId, exId) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId] || [];
+      const prev = sets[sets.length - 1] || { weight: 25, reps: 10 };
+      sets.push({ weight: prev.weight, reps: prev.reps, done: false });
+      session.setsByExId[exId] = sets;
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function confirmRemoveSet(dayId, exId, setIdx) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId] || [];
+      if (sets.length <= 1) {
+        showToast('At least 1 set is required');
+        return;
+      }
+      const targetSet = sets[setIdx];
+      const exObj = session.exercises.find(e => e.id === exId);
+      const html = `
+        <h3 class="text-base font-extrabold text-white mb-1">Remove Set #${setIdx + 1}?</h3>
+        <p class="text-xs text-slate-300 mb-4">
+          Remove Set #${setIdx + 1} (${targetSet.weight} lbs × ${targetSet.reps} reps) from <strong>${escapeHtml(exObj?.name || 'this exercise')}</strong>?
+        </p>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
+          <button class="btn-danger w-full" onclick="executeRemoveSet('${dayId}', '${exId}', ${setIdx})">Remove Set</button>
+        </div>
+      `;
+      openModal(html);
+    }
+
+    function executeRemoveSet(dayId, exId, setIdx) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId] || [];
+      if (sets.length > 1) {
+        sets.splice(setIdx, 1);
+      }
+      closeModal();
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function setExerciseEffort(dayId, exId, effortVal) {
+      const session = ensureDaySession(dayId);
+      session.effortByExId[exId] = effortVal;
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function updateSessionNotes(dayId, val) {
+      const session = ensureDaySession(dayId);
+      session.notes = val;
+      saveState();
+    }
+
+    function openExerciseCueModal(dayId, exIdx) {
+      const session = ensureDaySession(dayId);
+      const ex = session.exercises[exIdx];
+      if (!ex) return;
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base font-extrabold text-white">${escapeHtml(ex.name)}</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <div class="text-xs font-bold text-emerald-400 mb-2">${escapeHtml(ex.muscle)}</div>
+        <p class="text-sm text-slate-200 leading-relaxed">${escapeHtml(ex.cue)}</p>
+      `);
+    }
+
+    function openExercisePrModal(exerciseName) {
+      const stats = getExercisePrStats(exerciseName);
+      if (!stats) return;
+
+      const allNames = getAllLoggedExerciseNames().filter(n => n.toLowerCase() !== stats.name.toLowerCase());
+      const linkOptions = allNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+
+      const sparkValues = stats.sessions.slice(-10).map(s => (stats.isBodyweightOnly ? s.maxReps : s.topWeight));
+      const sparkSvg = buildSparklineSvg(sparkValues, '#10b981');
+
+      const recentSessionsHtml = stats.sessions.length === 0
+        ? `<div class="text-xs text-slate-400 text-center py-3">No completed sets logged for this exercise yet.</div>`
+        : [...stats.sessions].reverse().slice(0, 5).map(s => `
+            <div class="flex items-center justify-between gap-2 py-2 border-b border-slate-800/80 last:border-b-0 text-xs">
+              <div>
+                <div class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</div>
+                <div class="text-slate-400 mt-0.5">${escapeHtml(s.setsText)}</div>
+              </div>
+              <span class="badge-chip ${s.effort >= 5 ? 'badge-amber' : ''}">Effort ${s.effort}/5</span>
+            </div>
+          `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Lift PR & Progression</div>
+            <h3 class="text-base font-extrabold text-white">${escapeHtml(stats.name)}</h3>
+          </div>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          ${stats.isBodyweightOnly ? `
+            <div class="stat-tile col-span-2">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">All-Time Best Reps</div>
+              <div class="text-lg font-extrabold text-white mt-0.5">${stats.bestBwReps} reps</div>
+              <div class="text-[11px] text-slate-400">${stats.bestBwRepsDate ? formatDisplayDate(stats.bestBwRepsDate) : ''}</div>
+            </div>
+          ` : `
+            <div class="stat-tile">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">All-Time Heaviest</div>
+              <div class="text-base font-extrabold text-white mt-0.5">${stats.bestWeight > 0 ? `${stats.bestWeight} lbs × ${stats.bestWeightReps}` : '—'}</div>
+              <div class="text-[11px] text-slate-400">${stats.bestWeightDate ? formatDisplayDate(stats.bestWeightDate) : 'No logs yet'}</div>
+            </div>
+            <div class="stat-tile">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Best Est. 1RM</div>
+              <div class="text-base font-extrabold text-white mt-0.5">${stats.bestEst1RM > 0 ? `${stats.bestEst1RM} lbs` : '—'}</div>
+              <div class="text-[11px] text-slate-400">${stats.bestEst1RMDate ? formatDisplayDate(stats.bestEst1RMDate) : 'Auto Epley formula'}</div>
+            </div>
+          `}
+        </div>
+
+        <div class="stat-tile mb-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Recent Trend (${stats.sessions.slice(-10).length} sessions)</span>
+            <span class="text-[10px] text-emerald-400 font-bold">${stats.isBodyweightOnly ? 'Top Reps' : 'Top Weight'}</span>
+          </div>
+          ${sparkSvg}
+        </div>
+
+        <div class="mb-3">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">Last 5 Sessions</div>
+          <div class="bg-slate-900/75 border border-slate-800 rounded-xl px-3">
+            ${recentSessionsHtml}
+          </div>
+        </div>
+
+        ${allNames.length > 0 ? `
+          <div class="border-t border-slate-800 pt-3">
+            <label class="block text-[11px] font-bold text-slate-400 mb-1">Entered under a different name? Link & merge history:</label>
+            <div class="flex gap-2">
+              <select id="aliasTargetSelect" class="select-input text-xs py-2">
+                <option value="">Select matching lift...</option>
+                ${linkOptions}
+              </select>
+              <button class="btn-secondary shrink-0" onclick="linkExerciseAlias('${escapeJsAttr(exerciseName)}')">Link</button>
+            </div>
+          </div>
+        ` : ''}
+      `);
+    }
+
+    function linkExerciseAlias(sourceName) {
+      const targetName = (document.getElementById('aliasTargetSelect')?.value || '').trim();
+      if (!targetName) {
+        showToast('Choose a matching lift first');
+        return;
+      }
+      if (!state.exerciseAliases) state.exerciseAliases = {};
+      state.exerciseAliases[sourceName.trim().toLowerCase()] = getCanonicalExerciseName(targetName);
+      saveState();
+      openExercisePrModal(targetName);
+      showToast(`Linked history to ${targetName}`);
+    }
+
+    // =========================================================================
+    // 8. SWAP EXERCISE (WITH ASK COACH CHAD) & SWAP ROUTINE MODALS
+    // =========================================================================
+    function openSwapExerciseModal(dayId, exIdx) {
+      const session = ensureDaySession(dayId);
+      const ex = session.exercises[exIdx];
+      if (!ex) return;
+
+      const baseDay = getBaseDayById(dayId);
+      const baseEx = baseDay.exercises[exIdx] || ex;
+      const savedCustom = (state.customSwaps && state.customSwaps[baseEx.id]) || [];
+      const allOptions = Array.from(new Set([...(baseEx.swaps || []), ...savedCustom]));
+
+      const swapButtonsHtml = allOptions.map(opt => `
+        <button
+          class="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/60 text-sm font-semibold text-slate-100 flex items-center justify-between"
+          onclick="applyExerciseSwap('${dayId}', ${exIdx}, '${escapeJsAttr(opt)}')"
+        >
+          <span>${escapeHtml(opt)}</span>
+          <span class="text-xs text-emerald-400 font-bold">Select →</span>
+        </button>
+      `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Temporary Swap (Today Only)</div>
+            <h3 class="text-base font-extrabold text-white">Swap ${escapeHtml(ex.name)}</h3>
+          </div>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Resets back to your core movement next cycle while saving weights for any variation.</p>
+
+        <div class="space-y-2 mb-3">
+          ${swapButtonsHtml}
+        </div>
+
+        <div class="border-t border-slate-800 pt-3 space-y-2.5">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Or Enter Custom Exercise</label>
+            <div class="flex gap-2">
+              <input id="customSwapInput" class="text-input" placeholder="e.g. Hammer Strength Incline Press" />
+              <button class="btn-primary shrink-0" onclick="applyCustomExerciseSwap('${dayId}', ${exIdx})">Use</button>
+            </div>
+          </div>
+
+          <button
+            class="btn-secondary w-full py-2.5"
+            style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;"
+            onclick="askCoachForSwapOption('${dayId}', ${exIdx})"
+          >
+            🧠 Ask Coach Chad for Another Option
+          </button>
+        </div>
+      `);
+    }
+
+    function applyCustomExerciseSwap(dayId, exIdx) {
+      const val = (document.getElementById('customSwapInput')?.value || '').trim();
+      if (!val) {
+        showToast('Enter an exercise name first');
+        return;
+      }
+      applyExerciseSwap(dayId, exIdx, val, true);
+    }
+
+    function applyExerciseSwap(dayId, exIdx, newExerciseName, saveToCustomBank = false) {
+      const session = ensureDaySession(dayId);
+      const oldEx = session.exercises[exIdx];
+      if (!oldEx) return;
+
+      const baseDay = getBaseDayById(dayId);
+      const baseEx = baseDay.exercises[exIdx] || oldEx;
+
+      if (saveToCustomBank) {
+        if (!state.customSwaps[baseEx.id]) state.customSwaps[baseEx.id] = [];
+        if (!state.customSwaps[baseEx.id].some(n => n.toLowerCase() === newExerciseName.toLowerCase())) {
+          state.customSwaps[baseEx.id].push(newExerciseName);
+        }
+      }
+
+      const oldSets = session.setsByExId[oldEx.id] || [];
+      const fallbackW = oldSets[0]?.weight ?? baseEx.defaultWeight;
+      const fallbackR = oldSets[0]?.reps ?? baseEx.defaultReps;
+      const hydrated = hydrateTargetsFromHistory(newExerciseName, null, fallbackW, fallbackR);
+
+      const newExId = `${baseEx.id}_swap_${Date.now()}`;
+      session.exercises[exIdx] = {
+        ...oldEx,
+        id: newExId,
+        name: newExerciseName,
+        cue: `Swapped variation targeting ${oldEx.muscle}. Control every rep with full range of motion.`
+      };
+
+      delete session.setsByExId[oldEx.id];
+      session.setsByExId[newExId] = Array.from({ length: Math.max(1, oldSets.length || 3) }, () => ({
+        weight: hydrated.weight,
+        reps: hydrated.reps,
+        done: false
+      }));
+
+      const prevEffort = session.effortByExId[oldEx.id] || 3;
+      delete session.effortByExId[oldEx.id];
+      session.effortByExId[newExId] = prevEffort;
+
+      closeModal();
+      saveState();
+      renderWorkoutTab();
+      showToast(`Swapped to ${newExerciseName}`);
+    }
+
+    function askCoachForSwapOption(dayId, exIdx) {
+      const session = ensureDaySession(dayId);
+      const ex = session.exercises[exIdx];
+      if (!ex) return;
+
+      const baseDay = getBaseDayById(dayId);
+      const baseEx = baseDay.exercises[exIdx] || ex;
+      const existingList = Array.from(new Set([...(baseEx.swaps || []), ...((state.customSwaps && state.customSwaps[baseEx.id]) || [])]));
+
+      state.pendingSwapAsk = {
+        dayId,
+        exIndex: exIdx,
+        exId: baseEx.id,
+        exName: ex.name,
+        muscle: ex.muscle
+      };
+
+      closeModal();
+      saveState();
+      switchTab('coach');
+
+      const promptText = `I'm doing ${session.workoutTitle} today and need 3 alternative exercises to replace "${ex.name}" (target muscle: ${ex.muscle}). My current swap list already has: ${existingList.join(', ')}. Give me 3 fresh, effective options and tell me which one you'd pick first.`;
+      sendCoachMessage(promptText);
+    }
+
+    function dismissPendingCoachSwap() {
+      state.pendingSwapAsk = null;
+      saveState();
+      renderCoachTab();
+    }
+
+    function applyPendingCoachSwapFromBar() {
+      const pending = state.pendingSwapAsk;
+      if (!pending) return;
+      const chosenName = (document.getElementById('coachSuggestedSwapInput')?.value || '').trim();
+      if (!chosenName) {
+        showToast('Type or paste the exercise name you want to use');
+        return;
+      }
+
+      state.pendingSwapAsk = null;
+      state.selectedDayId = pending.dayId;
+      applyExerciseSwap(pending.dayId, pending.exIndex, chosenName, true);
+      switchTab('workout');
+      showToast(`Added "${chosenName}" & swapped!`);
+    }
+
+    function openSwapRoutineModal(targetDayId) {
+      const optionsHtml = PROGRAM_DAYS.map((d, idx) => `
+        <button
+          class="w-full text-left px-3.5 py-3 rounded-xl bg-slate-900/80 border border-slate-700/80 hover:border-emerald-500/60 flex items-center justify-between"
+          onclick="applyRoutineSwap('${targetDayId}', '${d.id}')"
+        >
+          <div>
+            <div class="text-xs font-bold text-emerald-400">Day ${idx + 1} • ${escapeHtml(d.shortLabel)}</div>
+            <div class="text-sm font-extrabold text-white">${escapeHtml(d.title)}</div>
+          </div>
+          <span class="text-xs font-bold text-slate-300">Load →</span>
+        </button>
+      `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base font-extrabold text-white">Swap Today's Routine</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Load another day's workout into today's slot while keeping your weekly schedule intact.</p>
+        <div class="space-y-2">
+          ${optionsHtml}
+        </div>
+      `);
+    }
+
+    function applyRoutineSwap(targetDayId, sourceDayId) {
+      const sourceDay = getBaseDayById(sourceDayId);
+      const exercises = sourceDay.exercises.map(ex => ({ ...ex }));
+      const setsByExId = {};
+      const effortByExId = {};
+      exercises.forEach(ex => {
+        const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
+        setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
+          weight: hydrated.weight,
+          reps: hydrated.reps,
+          done: false
+        }));
+        effortByExId[ex.id] = 3;
+      });
+
+      state.activeSession[targetDayId] = {
+        workoutTitle: sourceDay.title,
+        exercises,
+        setsByExId,
+        effortByExId,
+        notes: ''
+      };
+
+      closeModal();
+      saveState();
+      renderWorkoutTab();
+      showToast(`Loaded ${sourceDay.shortLabel} into today's slot`);
+    }
+
+    function completeWorkout(dayId) {
+      const baseDay = getBaseDayById(dayId);
+      const session = ensureDaySession(dayId);
+      const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === dayId);
+      const now = Date.now();
+      const todayKey = getLocalDateKey(new Date(now));
+      const elapsedSec = getElapsedSessionSeconds();
+
+      let totalVolume = 0;
+      let totalSets = 0;
+      const newPrNames = [];
+
+      const loggedExercises = session.exercises.map(ex => {
+        const prevStats = getExercisePrStats(ex.name);
+        let sessionMaxWeight = 0;
+        let sessionMax1RM = 0;
+        let sessionMaxBwReps = 0;
+
+        const sets = (session.setsByExId[ex.id] || []).map(s => {
+          const w = Number(s.weight) || 0;
+          const r = Number(s.reps) || 0;
+          totalVolume += w * r;
+          totalSets += 1;
+          if (w > sessionMaxWeight) sessionMaxWeight = w;
+          const est = calculateEpley1RM(w, r);
+          if (est > sessionMax1RM) sessionMax1RM = est;
+          if (w === 0 && r > sessionMaxBwReps) sessionMaxBwReps = r;
+          return { weight: w, reps: r, done: Boolean(s.done) };
+        });
+
+        if (prevStats && prevStats.sessions.length > 0) {
+          const beatWeight = sessionMaxWeight > 0 && sessionMaxWeight > prevStats.bestWeight;
+          const beat1RM = sessionMax1RM > 0 && sessionMax1RM > prevStats.bestEst1RM;
+          const beatBw = prevStats.isBodyweightOnly && sessionMaxBwReps > prevStats.bestBwReps;
+          if (beatWeight || beat1RM || beatBw) {
+            newPrNames.push(ex.name);
+          }
+        }
+
+        return {
+          id: ex.id,
+          name: ex.name,
+          muscle: ex.muscle,
+          effort: session.effortByExId[ex.id] || 3,
+          sets
+        };
+      });
+
+      const entry = {
+        id: `wk_${now}`,
+        dayId: dayId,
+        dayLabel: `W${state.currentWeek} D${dayIdx + 1} • ${session.workoutTitle}`,
+        workoutTitle: session.workoutTitle,
+        date: todayKey,
+        timestamp: now,
+        durationSec: elapsedSec,
+        totalVolume: Math.round(totalVolume),
+        totalSets,
+        notes: session.notes || '',
+        exercises: loggedExercises
+      };
+
+      state.history.unshift(entry);
+
+      // Reset temporary session & timer back to default split for next cycle
+      delete state.activeSession[dayId];
+      state.stopwatchRunning = false;
+      state.stopwatchStartTimestamp = null;
+      state.stopwatchElapsedSec = 0;
+
+      // Auto-advance to next day in 5-day rotation (and advance week if cycle completed)
+      if (dayIdx + 1 < PROGRAM_DAYS.length) {
+        state.selectedDayId = PROGRAM_DAYS[dayIdx + 1].id;
+      } else {
+        state.currentWeek += 1;
+        state.selectedDayId = PROGRAM_DAYS[0].id;
+      }
+
+      saveState();
+      updateTimerUI();
+      renderWorkoutTab();
+      if (newPrNames.length > 0) {
+        showToast(`🏆 New PR on ${newPrNames[0]}${newPrNames.length > 1 ? ` (+${newPrNames.length - 1} more)` : ''}!`);
+      } else {
+        showToast(`Logged ${baseDay.shortLabel} (${Math.round(totalVolume).toLocaleString()} lbs)!`);
+      }
+    }
+
+    // =========================================================================
+    // 9. CARDIO & SAUNA TAB (STREAMLINED LOGGER + BODY WEIGHT + LAST LOGGED)
+    // =========================================================================
+    function renderCardioTab() {
+      const typeOptions = CARDIO_TYPES.map(t => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
+      const lastEntry = (state.cardioLogs || [])[0];
+      const sortedWeights = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
+      const latestWeight = sortedWeights[0];
+      const prevWeight = sortedWeights[1];
+      let weightDeltaHtml = '';
+      if (latestWeight && prevWeight) {
+        const diff = Number((latestWeight.weight - prevWeight.weight).toFixed(1));
+        const sign = diff > 0 ? '+' : '';
+        weightDeltaHtml = ` (${sign}${diff} lbs vs prior)`;
+      }
+
+      let lastLoggedHtml = '';
+      if (lastEntry) {
+        const paceTxt = lastEntry.distance ? computePaceLabel(lastEntry.type, lastEntry.distance, lastEntry.durationSec) : '';
+        const distTxt = lastEntry.distance ? formatCardioAmount(lastEntry.type, lastEntry.distance) : '';
+        const metaParts = [
+          formatDisplayDate(lastEntry.date, lastEntry.timestamp),
+          lastEntry.location || '',
+          formatClock(lastEntry.durationSec),
+          distTxt,
+          paceTxt
+        ].filter(Boolean).join(' • ');
+
+        lastLoggedHtml = `
+          <div class="card">
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">Last Logged Session</span>
+              <span class="badge-chip ${lastEntry.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">
+                ${lastEntry.type === 'Sauna' ? 'Heat Recovery' : 'Conditioning'}
+              </span>
+            </div>
+            <div class="text-base font-extrabold text-white">${escapeHtml(lastEntry.type)}</div>
+            <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(metaParts)}</div>
+            <div class="grid grid-cols-2 gap-2 mt-3">
+              <button class="btn-secondary w-full" onclick="openEditCardioModal('${lastEntry.id}')">Edit Entry</button>
+              <button class="btn-secondary w-full" onclick="switchTab('progress')">View All in Progress</button>
+            </div>
+          </div>
+        `;
+      }
+
+      const html = `
+        <div class="card space-y-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-white">Log Cardio or Sauna</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Track conditioning, pace, and post-lift heat recovery.</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Activity Type</label>
+              <select id="cardioTypeSelect" class="select-input" onchange="onCardioTypeChange()">
+                ${typeOptions}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Environment</label>
+              <select id="cardioLocationSelect" class="select-input">
+                <option value="Inside">Inside</option>
+                <option value="Outside">Outside</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="cardioMetricsGrid" class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS or mins)</label>
+              <input id="cardioDurationInput" class="text-input" placeholder="16:00" oninput="updateLiveCardioPacePreview()" />
+            </div>
+            <div id="cardioDistanceWrapper">
+              <label id="cardioDistanceLabel" class="block text-xs font-bold text-slate-300 mb-1">Distance (Miles)</label>
+              <input id="cardioDistanceInput" type="number" step="0.01" inputmode="decimal" class="text-input" placeholder="1.00" oninput="updateLiveCardioPacePreview()" />
+            </div>
+          </div>
+
+          <div id="cardioLivePaceBox" class="px-3 py-2 rounded-xl bg-sky-950/50 border border-sky-500/30 flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-300" id="cardioLivePaceTitle">Calculated Pace</span>
+            <span class="font-extrabold text-sky-300" id="cardioLivePaceValue">Enter duration & distance</span>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Notes (Optional)</label>
+            <input id="cardioNotesInput" class="text-input" placeholder="Zone 2 pace, incline 8%, post-lift recovery..." />
+          </div>
+
+          <button class="btn-primary w-full py-3" onclick="logCardioOrSauna()">
+            + Save Activity
+          </button>
+        </div>
+
+        <!-- Body Weight Tracker -->
+        <div class="card space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-extrabold text-white">Log Body Weight</h3>
+              <p class="text-xs text-slate-400 mt-0.5">
+                ${latestWeight
+                  ? `Latest: <strong class="text-white">${latestWeight.weight} lbs</strong> on ${formatDisplayDate(latestWeight.date)}${weightDeltaHtml}`
+                  : 'Track scale trends over time (separate from workout streak)'}
+              </p>
+            </div>
+            <button class="btn-secondary shrink-0" onclick="openWeightChartModal()">📈 Trend</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Weight (lbs)</label>
+              <input
+                id="bodyWeightInput"
+                type="number"
+                step="0.1"
+                inputmode="decimal"
+                class="text-input"
+                placeholder="${latestWeight ? latestWeight.weight : '225.0'}"
+              />
+            </div>
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
+              <input id="bodyWeightDateInput" type="date" class="text-input" value="${getLocalDateKey()}" />
+            </div>
+          </div>
+
+          <button class="btn-secondary w-full py-2.5 font-bold" style="border-color:rgba(16,185,129,0.4);color:#34d399;" onclick="logBodyWeight()">
+            + Save Weigh-In
+          </button>
+        </div>
+
+        ${lastLoggedHtml}
+      `;
+
+      document.getElementById('appMain').innerHTML = html;
+      onCardioTypeChange();
+    }
+
+    function logBodyWeight() {
+      const rawW = parseFloat(document.getElementById('bodyWeightInput')?.value || '');
+      const dateStr = document.getElementById('bodyWeightDateInput')?.value || getLocalDateKey();
+      if (!rawW || rawW <= 0) {
+        showToast('Enter a valid weight in lbs');
+        return;
+      }
+      if (!Array.isArray(state.weightLogs)) state.weightLogs = [];
+      const [yy, mm, dd] = dateStr.split('-').map(Number);
+      const ts = new Date(yy, (mm || 1) - 1, dd || 1, 8, 0, 0).getTime();
+
+      const existingIdx = state.weightLogs.findIndex(item => item.date === dateStr);
+      const entry = {
+        id: existingIdx >= 0 ? state.weightLogs[existingIdx].id : `wt_${Date.now()}`,
+        date: dateStr,
+        timestamp: ts,
+        weight: Number(rawW.toFixed(1))
+      };
+
+      if (existingIdx >= 0) {
+        state.weightLogs[existingIdx] = entry;
+      } else {
+        state.weightLogs.unshift(entry);
+      }
+
+      saveState();
+      renderCurrentTab();
+      showToast(`Saved weigh-in: ${entry.weight} lbs`);
+    }
+
+    function updateLiveCardioPacePreview() {
+      const typeVal = document.getElementById('cardioTypeSelect')?.value || 'Running';
+      const meta = getCardioMeta(typeVal);
+      const box = document.getElementById('cardioLivePaceBox');
+      const titleEl = document.getElementById('cardioLivePaceTitle');
+      const valEl = document.getElementById('cardioLivePaceValue');
+      if (!box || !titleEl || !valEl) return;
+
+      if (meta.unitType === 'none') {
+        box.style.display = 'none';
+        return;
+      }
+
+      box.style.display = 'flex';
+      if (meta.paceMode === 'speed_mph') titleEl.textContent = 'Calculated Speed';
+      else if (meta.paceMode === 'pace_500m') titleEl.textContent = 'Calculated Split (/500m)';
+      else if (meta.paceMode === 'pace_100m') titleEl.textContent = 'Calculated Pace (/100m)';
+      else if (meta.paceMode === 'floors_min') titleEl.textContent = 'Calculated Climb Rate';
+      else titleEl.textContent = 'Calculated Pace';
+
+      const durSec = parseDurationToSeconds(document.getElementById('cardioDurationInput')?.value || '');
+      const distVal = parseFloat(document.getElementById('cardioDistanceInput')?.value || '');
+      const paceStr = computePaceLabel(typeVal, distVal, durSec);
+
+      if (paceStr) {
+        valEl.textContent = paceStr;
+      } else {
+        valEl.textContent = `Enter duration & ${meta.shortUnit}`;
+      }
+    }
+
+    function onCardioTypeChange() {
+      const typeVal = document.getElementById('cardioTypeSelect')?.value || 'Running';
+      const meta = getCardioMeta(typeVal);
+      const gridEl = document.getElementById('cardioMetricsGrid');
+      const distWrap = document.getElementById('cardioDistanceWrapper');
+      const distLabel = document.getElementById('cardioDistanceLabel');
+      const distInput = document.getElementById('cardioDistanceInput');
+      const notesInput = document.getElementById('cardioNotesInput');
+
+      if (meta.unitType === 'none') {
+        if (distWrap) distWrap.style.display = 'none';
+        if (gridEl) {
+          gridEl.classList.remove('grid-cols-2');
+          gridEl.classList.add('grid-cols-1');
+        }
+        if (notesInput) notesInput.placeholder = 'Post-lift recovery, hydration, how you felt...';
+      } else {
+        if (distWrap) distWrap.style.display = 'block';
+        if (gridEl) {
+          gridEl.classList.remove('grid-cols-1');
+          gridEl.classList.add('grid-cols-2');
+        }
+        if (distLabel) distLabel.textContent = meta.unitLabel;
+        if (distInput) {
+          distInput.placeholder = meta.placeholder;
+          distInput.step = meta.step;
+        }
+        if (notesInput) notesInput.placeholder = 'Zone 2 pace, incline, resistance level...';
+      }
+      updateLiveCardioPacePreview();
+    }
+
+    function logCardioOrSauna() {
+      const type = document.getElementById('cardioTypeSelect')?.value || 'Running';
+      const location = document.getElementById('cardioLocationSelect')?.value || 'Inside';
+      const rawDur = document.getElementById('cardioDurationInput')?.value || '';
+      const rawDist = document.getElementById('cardioDistanceInput')?.value || '';
+      const notes = (document.getElementById('cardioNotesInput')?.value || '').trim();
+
+      const durationSec = parseDurationToSeconds(rawDur);
+      if (durationSec <= 0) {
+        showToast('Enter a valid duration (e.g. 16:00 or 20)');
+        return;
+      }
+
+      const meta = getCardioMeta(type);
+      const distance = meta.unitType !== 'none' ? (parseFloat(rawDist) || 0) : 0;
+      const now = Date.now();
+
+      // Check for new Cardio / Sauna PR against prior history
+      const prevStats = getCardioPrStats(type);
+      let prToastMsg = '';
+      if (prevStats.sessionsCount > 0) {
+        if (type === 'Sauna') {
+          if (durationSec > prevStats.longestDurationSec) {
+            prToastMsg = `🏆 New Sauna PR — Longest Session (${formatClock(durationSec)})!`;
+          }
+        } else {
+          let newMetric = null;
+          if (distance > 0 && durationSec > 0) {
+            if (meta.paceMode === 'pace_mi') newMetric = durationSec / distance;
+            else if (meta.paceMode === 'pace_500m') newMetric = durationSec / (distance / 500);
+            else if (meta.paceMode === 'pace_100m') newMetric = durationSec / (distance / 100);
+            else if (meta.paceMode === 'speed_mph') newMetric = distance / (durationSec / 3600);
+            else if (meta.paceMode === 'floors_min') newMetric = distance / (durationSec / 60);
+          }
+          const beatPace = newMetric !== null && prevStats.bestPaceMetric !== null && (
+            (prevStats.isLowerBetter && newMetric < prevStats.bestPaceMetric) ||
+            (prevStats.isHigherBetter && newMetric > prevStats.bestPaceMetric)
+          );
+          const beatDist = distance > 0 && prevStats.bestDistance > 0 && distance > prevStats.bestDistance;
+          const beatDur = durationSec > prevStats.longestDurationSec;
+
+          if (beatPace) {
+            const paceLabel = computePaceLabel(type, distance, durationSec);
+            const metricName = meta.paceMode === 'speed_mph' ? 'Fastest Speed' : meta.paceMode === 'floors_min' ? 'Fastest Climb' : 'Fastest Pace';
+            prToastMsg = `🏆 New ${type} PR — ${metricName} (${paceLabel})!`;
+          } else if (beatDist) {
+            const distName = meta.unitType === 'floors' ? 'Most Floors' : 'Longest Distance';
+            prToastMsg = `🏆 New ${type} PR — ${distName} (${formatCardioAmount(type, distance)})!`;
+          } else if (beatDur) {
+            prToastMsg = `🏆 New ${type} PR — Longest Time (${formatClock(durationSec)})!`;
+          }
+        }
+      }
+
+      state.cardioLogs.unshift({
+        id: `cd_${now}`,
+        type,
+        location,
+        date: getLocalDateKey(new Date(now)),
+        timestamp: now,
+        durationSec,
+        distance,
+        notes
+      });
+
+      saveState();
+      renderCardioTab();
+      showToast(prToastMsg || `Logged ${type} (${formatClock(durationSec)})!`);
+    }
+
+    // =========================================================================
+    // 10. PROGRESS TAB: STREAK, MONTHLY TOTALS, PRs, CALENDAR & TIMELINE
+    // =========================================================================
+    function calculateCurrentStreakDays() {
+      const activeDates = new Set();
+      (state.history || []).forEach(w => {
+        if (w.date) activeDates.add(w.date);
+      });
+      (state.cardioLogs || []).forEach(c => {
+        if (c.date) activeDates.add(c.date);
+      });
+      if (activeDates.size === 0) return 0;
+
+      const cursor = new Date();
+      cursor.setHours(12, 0, 0, 0);
+      const todayKey = getLocalDateKey(cursor);
+
+      if (!activeDates.has(todayKey)) {
+        cursor.setDate(cursor.getDate() - 1);
+        if (!activeDates.has(getLocalDateKey(cursor))) {
+          return 0;
+        }
+      }
+
+      let streak = 0;
+      while (activeDates.has(getLocalDateKey(cursor))) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return streak;
+    }
+
+    function computeMonthlyTotals(year, monthIdx) {
+      const monthPrefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+      const dayFlags = {};
+
+      let liftSessions = 0;
+      let totalVolume = 0;
+      let saunaSec = 0;
+      let saunaSessions = 0;
+
+      const cardioBreakdown = {
+        Running: { amount: 0, sec: 0, sessions: 0 },
+        Biking: { amount: 0, sec: 0, sessions: 0 },
+        'Treadmill Walk': { amount: 0, sec: 0, sessions: 0 },
+        'Row Indoor': { amount: 0, sec: 0, sessions: 0 },
+        Swim: { amount: 0, sec: 0, sessions: 0 },
+        'Stair Stepper': { amount: 0, sec: 0, sessions: 0 }
+      };
+
+      (state.history || []).forEach(w => {
+        if (!w.date || !w.date.startsWith(monthPrefix)) return;
+        liftSessions += 1;
+        totalVolume += Number(w.totalVolume) || 0;
+        if (!dayFlags[w.date]) dayFlags[w.date] = { lift: false, cardio: false, sauna: false };
+        dayFlags[w.date].lift = true;
+      });
+
+      (state.cardioLogs || []).forEach(c => {
+        if (!c.date || !c.date.startsWith(monthPrefix)) return;
+        if (!dayFlags[c.date]) dayFlags[c.date] = { lift: false, cardio: false, sauna: false };
+
+        if (c.type === 'Sauna') {
+          dayFlags[c.date].sauna = true;
+          saunaSec += Number(c.durationSec) || 0;
+          saunaSessions += 1;
+        } else {
+          dayFlags[c.date].cardio = true;
+          if (!cardioBreakdown[c.type]) {
+            cardioBreakdown[c.type] = { amount: 0, sec: 0, sessions: 0 };
+          }
+          cardioBreakdown[c.type].amount += Number(c.distance) || 0;
+          cardioBreakdown[c.type].sec += Number(c.durationSec) || 0;
+          cardioBreakdown[c.type].sessions += 1;
+        }
+      });
+
+      const activeDays = Object.keys(dayFlags).length;
+      const allThreeDays = Object.values(dayFlags).filter(f => f.lift && f.cardio && f.sauna).length;
+
+      return {
+        activeDays,
+        allThreeDays,
+        liftSessions,
+        totalVolume: Math.round(totalVolume),
+        saunaSec,
+        saunaSessions,
+        cardioBreakdown
+      };
+    }
+
+    function buildBodyWeightGraphSvg(chronologicalEntries) {
+      if (!Array.isArray(chronologicalEntries) || chronologicalEntries.length === 0) {
+        return `<div class="text-xs text-slate-400 text-center py-6">Log at least 1 weigh-in to see your trend graph.</div>`;
+      }
+      const w = 320;
+      const h = 135;
+      const padL = 34;
+      const padR = 14;
+      const padT = 16;
+      const padB = 24;
+
+      const weights = chronologicalEntries.map(e => Number(e.weight));
+      const minW = Math.min(...weights);
+      const maxW = Math.max(...weights);
+      const padRange = Math.max(1, (maxW - minW) * 0.18);
+      const lowBound = minW - padRange;
+      const highBound = maxW + padRange;
+      const span = highBound - lowBound || 1;
+
+      const coords = chronologicalEntries.map((entry, idx) => {
+        const x = chronologicalEntries.length === 1
+          ? (w + padL - padR) / 2
+          : padL + (idx / (chronologicalEntries.length - 1)) * (w - padL - padR);
+        const y = chronologicalEntries.length === 1
+          ? (h - padB + padT) / 2
+          : (h - padB) - ((Number(entry.weight) - lowBound) / span) * (h - padT - padB);
+        return {
+          x: Number(x.toFixed(1)),
+          y: Number(y.toFixed(1)),
+          weight: entry.weight,
+          dateLabel: formatDisplayDate(entry.date)
+        };
+      });
+
+      const poly = coords.map(c => `${c.x},${c.y}`).join(' ');
+      const area = `${coords[0].x},${h - padB} ${poly} ${coords[coords.length - 1].x},${h - padB}`;
+
+      const gridLines = [0, 0.5, 1].map(ratio => {
+        const yPos = (h - padB) - ratio * (h - padT - padB);
+        const val = (lowBound + ratio * span).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${yPos.toFixed(1)}" x2="${w - padR}" y2="${yPos.toFixed(1)}" stroke="rgba(148,163,184,0.14)" stroke-dasharray="3,3" />
+          <text x="${padL - 5}" y="${(yPos + 3).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="9" font-weight="600">${val}</text>
+        `;
+      }).join('');
+
+      const dots = coords.map((c, idx) => {
+        const isLast = idx === coords.length - 1;
+        return `
+          <g>
+            <circle cx="${c.x}" cy="${c.y}" r="${isLast ? 4.5 : 3.2}" fill="${isLast ? '#34d399' : '#38bdf8'}" stroke="#0b1120" stroke-width="1.5" />
+            ${(idx === 0 || isLast || coords.length <= 6) ? `<text x="${c.x}" y="${c.y - 7}" text-anchor="middle" fill="#f8fafc" font-size="8.5" font-weight="700">${c.weight}</text>` : ''}
+          </g>
+        `;
+      }).join('');
+
+      const firstDate = coords[0].dateLabel;
+      const lastDate = coords[coords.length - 1].dateLabel;
+
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full h-36 overflow-visible">
+          <defs>
+            <linearGradient id="bwAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          ${coords.length > 1 ? `<polygon points="${area}" fill="url(#bwAreaGrad)" />` : ''}
+          ${coords.length > 1 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />` : ''}
+          ${dots}
+          <text x="${padL}" y="${h - 4}" text-anchor="start" fill="#94a3b8" font-size="9" font-weight="600">${escapeHtml(firstDate)}</text>
+          ${coords.length > 1 ? `<text x="${w - padR}" y="${h - 4}" text-anchor="end" fill="#94a3b8" font-size="9" font-weight="600">${escapeHtml(lastDate)}</text>` : ''}
+        </svg>
+      `;
+    }
+
+    function openWeightChartModal() {
+      const sortedDesc = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
+      const chronological = [...sortedDesc].reverse();
+
+      const currentW = sortedDesc[0]?.weight ?? null;
+      const startW = chronological[0]?.weight ?? null;
+      const minW = chronological.length ? Math.min(...chronological.map(e => Number(e.weight))) : null;
+      const maxW = chronological.length ? Math.max(...chronological.map(e => Number(e.weight))) : null;
+      const netDelta = (currentW !== null && startW !== null) ? Number((currentW - startW).toFixed(1)) : 0;
+      const netLabel = netDelta > 0 ? `+${netDelta} lbs` : `${netDelta} lbs`;
+
+      const rowsHtml = sortedDesc.length === 0
+        ? `<div class="text-xs text-slate-400 text-center py-4">No weigh-ins logged yet.</div>`
+        : sortedDesc.slice(0, 15).map(entry => `
+            <div class="flex items-center justify-between gap-2 py-2 border-b border-slate-800/80 last:border-b-0 text-xs">
+              <div>
+                <span class="font-extrabold text-white">${entry.weight} lbs</span>
+                <span class="text-slate-400 ml-2">${escapeHtml(formatDisplayDate(entry.date))}</span>
+              </div>
+              <button class="btn-danger py-1 px-2 text-[11px]" onclick="deleteWeightEntry('${entry.id}')">Delete</button>
+            </div>
+          `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">Body Weight Progression</div>
+            <h3 class="text-base font-extrabold text-white">Weight Trend & History</h3>
+          </div>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 mb-3">
+          <div class="stat-tile">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Current</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${currentW !== null ? `${currentW} lbs` : '—'}</div>
+          </div>
+          <div class="stat-tile">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Low / High</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${minW !== null ? `${minW} / ${maxW}` : '—'}</div>
+          </div>
+          <div class="stat-tile">
+            <div class="text-[10px] font-bold uppercase text-sky-400">Net Change</div>
+            <div class="text-sm font-extrabold text-white mt-0.5">${chronological.length > 1 ? netLabel : '—'}</div>
+          </div>
+        </div>
+
+        <div class="stat-tile mb-3">
+          ${buildBodyWeightGraphSvg(chronological)}
+        </div>
+
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1">Recent Weigh-Ins</div>
+          <div class="bg-slate-900/75 border border-slate-800 rounded-xl px-3 max-h-44 overflow-y-auto">
+            ${rowsHtml}
+          </div>
+        </div>
+      `);
+    }
+
+    function deleteWeightEntry(id) {
+      state.weightLogs = (state.weightLogs || []).filter(w => w.id !== id);
+      saveState();
+      openWeightChartModal();
+      renderCurrentTab();
+      showToast('Weigh-in deleted');
+    }
+
+    function toggleProgressPrSection() {
+      state.prSectionOpen = !state.prSectionOpen;
+      renderProgressTab();
+    }
+
+    function setProgressPrMode(mode) {
+      state.prTabMode = mode === 'cardio' ? 'cardio' : 'lifting';
+      renderProgressTab();
+    }
+
+    function selectProgressPrExercise(val) {
+      state.selectedPrExercise = val;
+      renderProgressTab();
+    }
+
+    function selectProgressPrCardioType(val) {
+      state.selectedPrCardioType = val;
+      renderProgressTab();
+    }
+
+    function renderProgressTab() {
+      const now = new Date();
+      const year = Number.isInteger(state.calendarYear) ? state.calendarYear : now.getFullYear();
+      const month = (Number.isInteger(state.calendarMonth) && state.calendarMonth >= 0 && state.calendarMonth <= 11)
+        ? state.calendarMonth
+        : now.getMonth();
+      state.calendarYear = year;
+      state.calendarMonth = month;
+
+      const monthDate = new Date(year, month, 1);
+      const monthName = monthDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+      const shortMonthUpper = monthDate.toLocaleString('en-US', { month: 'long' }).toUpperCase();
+      const firstDayOfWeek = monthDate.getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      const streakDays = calculateCurrentStreakDays();
+      const totals = computeMonthlyTotals(year, month);
+
+      const cardioModalityKeys = ['Running', 'Biking', 'Treadmill Walk', 'Row Indoor', 'Swim', 'Stair Stepper'];
+      const activeCardioTiles = cardioModalityKeys
+        .map(key => {
+          const item = totals.cardioBreakdown[key];
+          if (!item || item.sessions === 0) return '';
+          const meta = getCardioMeta(key);
+          const paceStr = item.amount > 0 ? computePaceLabel(key, item.amount, item.sec) : '';
+          const timeStr = item.sec > 0 ? formatClock(item.sec) : '';
+          const formattedAmt = item.amount > 0
+            ? (meta.unitType === 'miles' ? `${item.amount.toFixed(2)} mi` : formatCardioAmount(key, item.amount))
+            : (timeStr || `${item.sessions}x`);
+          const subStat = [
+            item.amount > 0 ? (timeStr || `${item.sessions}x`) : `${item.sessions}x`,
+            paceStr ? `Avg ${paceStr}` : ''
+          ].filter(Boolean).join(' • ');
+
+          return `
+            <div class="stat-tile flex flex-col justify-between">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">${escapeHtml(key)}</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${escapeHtml(formattedAmt)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(subStat)}</div>
+            </div>
+          `;
+        })
+        .filter(Boolean);
+
+      const saunaMins = Math.round(totals.saunaSec / 60);
+
+      // Body weight summary tile paired neatly in the 2-column grid alongside active cardio tiles
+      const sortedWeightsDesc = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
+      const latestWeight = sortedWeightsDesc[0];
+      const firstWeight = sortedWeightsDesc[sortedWeightsDesc.length - 1];
+      let bwSubText = 'Tap to view graph';
+      if (latestWeight) {
+        if (sortedWeightsDesc.length > 1 && firstWeight) {
+          const d = Number((latestWeight.weight - firstWeight.weight).toFixed(1));
+          bwSubText = `${d > 0 ? '+' : ''}${d} lbs total • Graph`;
+        } else {
+          bwSubText = `${formatDisplayDate(latestWeight.date)} • Graph`;
+        }
+      }
+      const bwColSpan = activeCardioTiles.length % 2 === 0 ? 'col-span-2' : '';
+      const bodyWeightTileHtml = `
+        <div class="stat-tile ${bwColSpan} flex items-center justify-between gap-2 cursor-pointer" onclick="openWeightChartModal()">
+          <div class="min-w-0">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Body Weight</div>
+            <div class="text-sm font-extrabold text-white mt-0.5 truncate">${latestWeight ? `${latestWeight.weight} lbs` : 'No weigh-ins'}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(bwSubText)}</div>
+          </div>
+          <span class="badge-chip badge-sky shrink-0">📈</span>
+        </div>
+      `;
+      const cardioAndWeightGridHtml = `
+        <div class="grid grid-cols-2 gap-2">
+          ${activeCardioTiles.join('')}
+          ${bodyWeightTileHtml}
+        </div>
+      `;
+
+      const dotsByDate = {};
+      (state.history || []).forEach(w => {
+        if (!w.date) return;
+        if (!dotsByDate[w.date]) dotsByDate[w.date] = { lift: false, cardio: false, sauna: false };
+        dotsByDate[w.date].lift = true;
+      });
+      (state.cardioLogs || []).forEach(c => {
+        if (!c.date) return;
+        if (!dotsByDate[c.date]) dotsByDate[c.date] = { lift: false, cardio: false, sauna: false };
+        if (c.type === 'Sauna') dotsByDate[c.date].sauna = true;
+        else dotsByDate[c.date].cardio = true;
+      });
+
+      let cellsHtml = '';
+      for (let i = 0; i < firstDayOfWeek; i++) {
+        cellsHtml += `<div class="cal-cell empty"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const flags = dotsByDate[dateKey] || {};
+        const isSelected = state.selectedCalendarDate === dateKey;
+        cellsHtml += `
+          <button class="cal-cell ${isSelected ? 'selected' : ''}" onclick="toggleCalendarDateFilter('${dateKey}')">
+            <span>${d}</span>
+            <span class="cal-dots">
+              ${flags.lift ? '<span class="cal-dot" style="background:#10b981;"></span>' : ''}
+              ${flags.cardio ? '<span class="cal-dot" style="background:#38bdf8;"></span>' : ''}
+              ${flags.sauna ? '<span class="cal-dot" style="background:#f59e0b;"></span>' : ''}
+            </span>
+          </button>
+        `;
+      }
+
+      const unified = [];
+      (state.history || []).forEach(w => {
+        unified.push({
+          kind: 'lift',
+          sortTs: Number(w.timestamp) || new Date(`${w.date}T12:00:00`).getTime() || 0,
+          date: w.date,
+          item: w
+        });
+      });
+      (state.cardioLogs || []).forEach(c => {
+        unified.push({
+          kind: 'cardio',
+          sortTs: Number(c.timestamp) || new Date(`${c.date}T12:00:00`).getTime() || 0,
+          date: c.date,
+          item: c
+        });
+      });
+
+      unified.sort((a, b) => b.sortTs - a.sortTs);
+
+      const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+      const filtered = state.selectedCalendarDate
+        ? unified.filter(u => u.date === state.selectedCalendarDate)
+        : unified.filter(u => (u.date || '').startsWith(monthPrefix));
+
+      const timelineHtml = filtered.length === 0
+        ? `<div class="card text-center text-xs text-slate-400 py-6">No logged sessions for ${escapeHtml(state.selectedCalendarDate || monthName)} yet.</div>`
+        : filtered.map(entry => {
+          if (entry.kind === 'lift') {
+            const w = entry.item;
+            const subMeta = [
+              `${w.totalSets || 0} sets`,
+              w.durationSec ? `Time: ${formatClock(w.durationSec)}` : ''
+            ].filter(Boolean).join(' • ');
+
+            const setDetailsHtml = (w.exercises || []).map(ex => {
+              const setsStr = (ex.sets || []).map((s, idx) => {
+                const wt = Number(s.weight) || 0;
+                const rp = Number(s.reps) || 0;
+                return `S${idx + 1}: ${wt > 0 ? `${wt}×${rp}` : `${rp} reps`}`;
+              }).join(' • ');
+              return `
+                <div class="py-1.5 border-b border-slate-800/80 last:border-b-0 text-xs">
+                  <div class="font-bold text-slate-200">${escapeHtml(ex.name)} <span class="text-slate-400 font-normal">(Effort ${ex.effort || 3}/5)</span></div>
+                  <div class="text-slate-400 mt-0.5">${escapeHtml(setsStr || 'No sets recorded')}</div>
+                </div>
+              `;
+            }).join('');
+
+            const hasNotes = Boolean((w.notes || '').trim());
+
+            return `
+              <div class="card space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(formatDisplayDate(w.date, w.timestamp))}</span>
+                  <span class="badge-chip">${(w.totalVolume || 0).toLocaleString()} lbs</span>
+                </div>
+                <div class="cursor-pointer" onclick="toggleProgressWorkoutSets('${w.id}')">
+                  <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel || 'Lifting Session')}</h4>
+                  <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta)}</div>
+                </div>
+                <div class="flex items-center justify-end flex-wrap gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  <button id="progSetsBtn_${w.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressWorkoutSets('${w.id}')">View Sets</button>
+                  ${hasNotes ? `<button id="progNotesBtn_lift_${w.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressNotes('lift_${w.id}')">View Notes</button>` : ''}
+                  <button class="btn-secondary py-1.5 px-3" onclick="openEditWorkoutModal('${w.id}')">Edit</button>
+                  <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('lift', '${w.id}')">Delete</button>
+                </div>
+                ${hasNotes ? `
+                  <div id="progNotes_lift_${w.id}" style="display:none;" class="text-xs text-slate-300 bg-slate-900/75 rounded-xl px-3 py-2 border border-slate-800 leading-relaxed">
+                    ${escapeHtml(w.notes)}
+                  </div>
+                ` : ''}
+                <div id="progSets_${w.id}" style="display:none;" class="bg-slate-900/75 border border-slate-800 rounded-xl px-3 py-1">
+                  ${setDetailsHtml || '<div class="text-xs text-slate-400 py-2">No individual sets recorded.</div>'}
+                </div>
+              </div>
+            `;
+          } else {
+            const c = entry.item;
+            const paceTxt = c.distance ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
+            const distTxt = c.distance ? formatCardioAmount(c.type, c.distance) : '';
+            const subMeta = [
+              c.location || '',
+              c.durationSec > 0 ? formatClock(c.durationSec) : '',
+              distTxt,
+              paceTxt
+            ].filter(Boolean).join(' • ');
+            const hasNotes = Boolean((c.notes || '').trim());
+
+            return `
+              <div class="card space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(formatDisplayDate(c.date, c.timestamp))}</span>
+                  <span class="badge-chip ${c.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">
+                    ${c.type === 'Sauna' ? 'Heat Recovery' : 'Cardio'}
+                  </span>
+                </div>
+                <div>
+                  <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(c.type)}</h4>
+                  <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta || 'Logged session')}</div>
+                </div>
+                <div class="flex items-center justify-end flex-wrap gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  ${hasNotes ? `<button id="progNotesBtn_cardio_${c.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressNotes('cardio_${c.id}')">View Notes</button>` : ''}
+                  <button class="btn-secondary py-1.5 px-3" onclick="openEditCardioModal('${c.id}')">Edit</button>
+                  <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('cardio', '${c.id}')">Delete</button>
+                </div>
+                ${hasNotes ? `
+                  <div id="progNotes_cardio_${c.id}" style="display:none;" class="text-xs text-slate-300 bg-slate-900/75 rounded-xl px-3 py-2 border border-slate-800 leading-relaxed">
+                    ${escapeHtml(c.notes)}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }
+        }).join('');
+
+      // PRs & Sparklines Card (Lifting + Cardio & Sauna)
+      const prMode = state.prTabMode === 'cardio' ? 'cardio' : 'lifting';
+      const allExNames = getAllLoggedExerciseNames();
+      const chosenName = state.selectedPrExercise && allExNames.some(n => n.toLowerCase() === state.selectedPrExercise.toLowerCase())
+        ? state.selectedPrExercise
+        : (allExNames[0] || '');
+      const prStats = chosenName ? getExercisePrStats(chosenName) : null;
+      const exOptions = allExNames.map(n => `<option value="${escapeHtml(n)}" ${n.toLowerCase() === chosenName.toLowerCase() ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+      const sparkVals = prStats ? prStats.sessions.slice(-10).map(s => (prStats.isBodyweightOnly ? s.maxReps : s.topWeight)) : [];
+
+      const defaultCardioType = (state.cardioLogs && state.cardioLogs[0]?.type) || 'Running';
+      const chosenCardio = state.selectedPrCardioType && CARDIO_TYPES.some(t => t.id === state.selectedPrCardioType)
+        ? state.selectedPrCardioType
+        : defaultCardioType;
+      const cardioPr = getCardioPrStats(chosenCardio);
+      const cardioOptions = CARDIO_TYPES.map(t => `<option value="${t.id}" ${t.id === chosenCardio ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('');
+
+      const isSauna = chosenCardio === 'Sauna';
+      const speedTitle = cardioPr.meta.paceMode === 'speed_mph'
+        ? 'Fastest Speed'
+        : cardioPr.meta.paceMode === 'floors_min'
+          ? 'Fastest Climb'
+          : (cardioPr.meta.paceMode === 'pace_500m' || cardioPr.meta.paceMode === 'pace_100m')
+            ? 'Fastest Split'
+            : 'Fastest Pace';
+      const distTitle = cardioPr.meta.unitType === 'floors' ? 'Most Floors' : 'Longest Distance';
+      const bestDistDisplay = cardioPr.bestDistance > 0
+        ? (cardioPr.meta.unitType === 'miles' ? `${cardioPr.bestDistance.toFixed(2)} mi` : formatCardioAmount(chosenCardio, cardioPr.bestDistance))
+        : '—';
+
+      const prCardHtml = `
+        <div class="card space-y-3">
+          <button class="w-full flex items-center justify-between text-left" onclick="toggleProgressPrSection()">
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">PRs & History Sparklines</div>
+              <div class="text-xs text-slate-400 mt-0.5">Lifting, Cardio & Sauna records + session trends</div>
+            </div>
+            <span class="btn-secondary">${state.prSectionOpen ? 'Hide' : 'View'}</span>
+          </button>
+
+          ${state.prSectionOpen ? `
+            <div class="space-y-3 pt-2 border-t border-slate-800">
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  class="btn-secondary w-full py-2 font-bold"
+                  style="${prMode === 'lifting' ? 'border-color:rgba(16,185,129,0.55);background:rgba(16,185,129,0.16);color:#34d399;' : ''}"
+                  onclick="setProgressPrMode('lifting')"
+                >🏋️ Lifting</button>
+                <button
+                  class="btn-secondary w-full py-2 font-bold"
+                  style="${prMode === 'cardio' ? 'border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.16);color:#7dd3fc;' : ''}"
+                  onclick="setProgressPrMode('cardio')"
+                >🏃 Cardio & Sauna</button>
+              </div>
+
+              ${prMode === 'lifting' ? `
+                <select class="select-input" onchange="selectProgressPrExercise(this.value)">
+                  ${exOptions}
+                </select>
+
+                ${prStats ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-emerald-400">${prStats.isBodyweightOnly ? 'Best Reps' : 'All-Time Best'}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">
+                        ${prStats.isBodyweightOnly
+                          ? (prStats.bestBwReps > 0 ? `${prStats.bestBwReps} reps` : '—')
+                          : (prStats.bestWeight > 0 ? `${prStats.bestWeight} lbs × ${prStats.bestWeightReps}` : '—')}
+                      </div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-sky-400">Best Est. 1RM</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${prStats.bestEst1RM > 0 ? `${prStats.bestEst1RM} lbs` : '—'}</div>
+                    </div>
+                  </div>
+
+                  <div class="stat-tile">
+                    ${buildSparklineSvg(sparkVals, '#10b981')}
+                  </div>
+
+                  <div class="space-y-1.5">
+                    ${prStats.sessions.length === 0
+                      ? `<div class="text-xs text-slate-400 text-center py-2">No logged sessions for this exercise yet.</div>`
+                      : [...prStats.sessions].reverse().slice(0, 8).map(s => `
+                          <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/70 last:border-b-0">
+                            <div>
+                              <span class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</span>
+                              <span class="text-slate-400 ml-2">${escapeHtml(s.setsText)}</span>
+                            </div>
+                            <span class="text-slate-400">Effort ${s.effort}/5</span>
+                          </div>
+                        `).join('')}
+                  </div>
+                ` : ''}
+              ` : `
+                <select class="select-input" onchange="selectProgressPrCardioType(this.value)">
+                  ${cardioOptions}
+                </select>
+
+                ${isSauna ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-amber-400">Longest Session</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.longestDurationSec > 0 ? formatClock(cardioPr.longestDurationSec) : '—'}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.longestDurationDate ? formatDisplayDate(cardioPr.longestDurationDate) : 'No logs yet'}</div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-slate-400">All-Time Total</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.sessionsCount}x • ${Math.round(cardioPr.totalDurationSec / 60)} min</div>
+                      <div class="text-[11px] text-slate-400">Heat recovery</div>
+                    </div>
+                  </div>
+                ` : `
+                  <div class="grid grid-cols-2 gap-2">
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-sky-400">${speedTitle}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.bestPaceLabel || '—'}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.bestPaceDate ? formatDisplayDate(cardioPr.bestPaceDate) : 'No logs yet'}</div>
+                    </div>
+                    <div class="stat-tile">
+                      <div class="text-[10px] font-bold uppercase text-emerald-400">${distTitle}</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${bestDistDisplay}</div>
+                      <div class="text-[11px] text-slate-400">${cardioPr.bestDistanceDate ? formatDisplayDate(cardioPr.bestDistanceDate) : 'No logs yet'}</div>
+                    </div>
+                  </div>
+                  <div class="stat-tile flex items-center justify-between">
+                    <div>
+                      <div class="text-[10px] font-bold uppercase text-slate-400">Longest Session</div>
+                      <div class="text-sm font-extrabold text-white mt-0.5">${cardioPr.longestDurationSec > 0 ? formatClock(cardioPr.longestDurationSec) : '—'}${cardioPr.longestDurationDate ? ` • ${formatDisplayDate(cardioPr.longestDurationDate)}` : ''}</div>
+                    </div>
+                    <span class="text-xs font-bold text-slate-400">${cardioPr.sessionsCount} ${cardioPr.sessionsCount === 1 ? 'session' : 'sessions'}</span>
+                  </div>
+                `}
+
+                <div class="stat-tile">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Recent Trend (${cardioPr.sparkValues.length} sessions)</span>
+                    <span class="text-[10px] font-bold ${isSauna ? 'text-amber-400' : 'text-sky-400'}">${escapeHtml(cardioPr.sparkLabel)}</span>
+                  </div>
+                  ${buildSparklineSvg(cardioPr.sparkValues, isSauna ? '#f59e0b' : '#38bdf8')}
+                </div>
+
+                <div class="space-y-1.5">
+                  ${cardioPr.sessions.length === 0
+                    ? `<div class="text-xs text-slate-400 text-center py-2">No logged ${escapeHtml(chosenCardio)} sessions yet.</div>`
+                    : [...cardioPr.sessions].reverse().slice(0, 8).map(s => {
+                        const amtStr = s.distance > 0 ? formatCardioAmount(chosenCardio, s.distance) : '';
+                        const rightInfo = [formatClock(s.durationSec), amtStr, s.paceLabel].filter(Boolean).join(' • ');
+                        return `
+                          <div class="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-slate-800/70 last:border-b-0">
+                            <span class="font-bold text-white">${escapeHtml(formatDisplayDate(s.date, s.timestamp))}</span>
+                            <span class="text-slate-300 text-right">${escapeHtml(rightInfo)}</span>
+                          </div>
+                        `;
+                      }).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      const html = `
+        <!-- Monthly Summary & Continuous Streak -->
+        <div class="card space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
+              ${escapeHtml(shortMonthUpper)} SUMMARY
+            </div>
+            <span class="badge-chip">🔥 ${streakDays} ${streakDays === 1 ? 'Day' : 'Days'} in a Row</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div class="stat-tile">
+              <div class="text-[10px] font-bold uppercase text-slate-400">Active Days</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${totals.activeDays} <span class="text-xs font-normal text-slate-400">/ ${daysInMonth}</span></div>
+            </div>
+            <div class="stat-tile">
+              <div class="text-[10px] font-bold uppercase text-emerald-400">All-3 Days</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${totals.allThreeDays} <span class="text-xs font-normal text-slate-400">days</span></div>
+            </div>
+            <div class="stat-tile">
+              <div class="text-[10px] font-bold uppercase text-amber-400">Sauna Time</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">${saunaMins} <span class="text-xs font-normal text-slate-400">min</span></div>
+            </div>
+          </div>
+
+          <div class="stat-tile flex items-center justify-between">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Monthly Lifting</div>
+              <div class="text-sm font-extrabold text-white mt-0.5">
+                ${totals.liftSessions} ${totals.liftSessions === 1 ? 'Session' : 'Sessions'} • ${totals.totalVolume.toLocaleString()} lbs
+              </div>
+            </div>
+            <span class="text-lg">🏋️</span>
+          </div>
+
+          ${cardioAndWeightGridHtml}
+        </div>
+
+        <!-- Exercise, Cardio & Sauna PRs & History Sparklines Card -->
+        ${prCardHtml}
+
+        <!-- Monthly Calendar -->
+        <div class="card">
+          <div class="flex items-center justify-between">
+            <button class="btn-secondary" onclick="shiftCalendarMonth(-1)">‹</button>
+            <h3 class="text-base font-extrabold text-white">${escapeHtml(monthName)}</h3>
+            <button class="btn-secondary" onclick="shiftCalendarMonth(1)">›</button>
+          </div>
+
+          <div class="cal-grid">
+            <div class="cal-dow">SUN</div>
+            <div class="cal-dow">MON</div>
+            <div class="cal-dow">TUE</div>
+            <div class="cal-dow">WED</div>
+            <div class="cal-dow">THU</div>
+            <div class="cal-dow">FRI</div>
+            <div class="cal-dow">SAT</div>
+            ${cellsHtml}
+          </div>
+
+          <div class="flex items-center justify-center gap-4 mt-3 text-[11px] text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#10b981;"></span> Lifted</span>
+            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#38bdf8;"></span> Cardio</span>
+            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#f59e0b;"></span> Sauna</span>
+          </div>
+
+          ${state.selectedCalendarDate ? `
+            <div class="mt-3 text-center">
+              <button class="btn-secondary" onclick="toggleCalendarDateFilter(null)">
+                Showing ${escapeHtml(state.selectedCalendarDate)} • Show Full Month
+              </button>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Log Missed / Past Session Button -->
+        <button class="btn-secondary w-full py-3 font-bold text-slate-200" onclick="openPastSessionModal()">
+          + Log Missed / Past Session (Lifting or Cardio)
+        </button>
+
+        <!-- Chronological Timeline (Filtered to Selected Month or Day) -->
+        <div class="flex items-center justify-between px-1">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            ${escapeHtml(state.selectedCalendarDate ? formatDisplayDate(state.selectedCalendarDate) : monthName)} Log
+          </span>
+          <span class="text-[11px] font-semibold text-slate-500">
+            ${filtered.length} ${filtered.length === 1 ? 'session' : 'sessions'}
+          </span>
+        </div>
+        <div class="space-y-3">
+          ${timelineHtml}
+        </div>
+      `;
+
+      document.getElementById('appMain').innerHTML = html;
+    }
+
+    function toggleProgressWorkoutSets(workoutId) {
+      const box = document.getElementById(`progSets_${workoutId}`);
+      if (!box) return;
+      const isHidden = box.style.display === 'none';
+      box.style.display = isHidden ? 'block' : 'none';
+      const btn = document.getElementById(`progSetsBtn_${workoutId}`);
+      if (btn) btn.textContent = isHidden ? 'Hide Sets' : 'View Sets';
+    }
+
+    function toggleProgressNotes(key) {
+      const box = document.getElementById(`progNotes_${key}`);
+      if (!box) return;
+      const isHidden = box.style.display === 'none';
+      box.style.display = isHidden ? 'block' : 'none';
+      const btn = document.getElementById(`progNotesBtn_${key}`);
+      if (btn) btn.textContent = isHidden ? 'Hide Notes' : 'View Notes';
+    }
+
+    function shiftCalendarMonth(delta) {
+      const now = new Date();
+      let m = (Number.isInteger(state.calendarMonth) ? state.calendarMonth : now.getMonth()) + delta;
+      let y = Number.isInteger(state.calendarYear) ? state.calendarYear : now.getFullYear();
+      if (m < 0) { m = 11; y -= 1; }
+      if (m > 11) { m = 0; y += 1; }
+      state.calendarMonth = m;
+      state.calendarYear = y;
+      state.selectedCalendarDate = null;
+      renderProgressTab();
+    }
+
+    function toggleCalendarDateFilter(dateKey) {
+      if (!dateKey || state.selectedCalendarDate === dateKey) {
+        state.selectedCalendarDate = null;
+      } else {
+        state.selectedCalendarDate = dateKey;
+      }
+      renderProgressTab();
+    }
+
+    function confirmDeleteLog(kind, id) {
+      openModal(`
+        <h3 class="text-base font-extrabold text-white mb-1">Delete Logged Session?</h3>
+        <p class="text-xs text-slate-300 mb-4">This permanently removes the session from your Progress timeline and totals.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
+          <button class="btn-danger w-full" onclick="executeDeleteLog('${kind}', '${id}')">Delete</button>
+        </div>
+      `);
+    }
+
+    function executeDeleteLog(kind, id) {
+      if (kind === 'lift') {
+        state.history = (state.history || []).filter(w => w.id !== id);
+      } else {
+        state.cardioLogs = (state.cardioLogs || []).filter(c => c.id !== id);
+      }
+      closeModal();
+      saveState();
+      renderCurrentTab();
+      showToast('Entry deleted');
+    }
+
+    // Edit Workout Modal
+    function openEditWorkoutModal(workoutId) {
+      const w = (state.history || []).find(item => item.id === workoutId);
+      if (!w) return;
+
+      const parsedTag = parseWorkoutWeekDay(w);
+      const inferredDayId = inferWorkoutDayId(w);
+      const currentTagWeek = parsedTag ? parsedTag.week : '';
+      const currentTagDayId = parsedTag ? (`d${parsedTag.dayNum}`) : inferredDayId;
+
+      const dayTagOpts = [
+        `<option value="">Unassigned</option>`,
+        ...PROGRAM_DAYS.map((d, idx) => `<option value="${d.id}" ${currentTagDayId === d.id ? 'selected' : ''}>D${idx + 1} • ${escapeHtml(d.shortLabel)}</option>`)
+      ].join('');
+
+      const exBlocks = (w.exercises || []).map((ex, exIdx) => {
+        const setRows = (ex.sets || []).map((s, sIdx) => `
+          <div class="grid grid-cols-3 gap-2 items-center mt-1.5">
+            <span class="text-xs text-slate-400">Set ${sIdx + 1}</span>
+            <input type="number" step="0.5" class="num-input" style="height:34px;font-size:13px;" id="editW_${exIdx}_${sIdx}_w" value="${s.weight}" />
+            <input type="number" class="num-input" style="height:34px;font-size:13px;" id="editW_${exIdx}_${sIdx}_r" value="${s.reps}" />
+          </div>
+        `).join('');
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-900/75 border border-slate-700/70">
+            <div class="text-xs font-extrabold text-white">${escapeHtml(ex.name)}</div>
+            ${setRows}
+          </div>
+        `;
+      }).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-white">Edit Workout</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
+              <input id="editWorkoutDate" type="date" class="text-input" value="${escapeHtml(w.date)}" />
+            </div>
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
+              <input id="editWorkoutDur" class="text-input" value="${escapeHtml(formatClock(w.durationSec || 0))}" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Week # (Optional)</label>
+              <input id="editWorkoutWeek" type="number" min="1" inputmode="numeric" class="text-input" placeholder="e.g. ${state.currentWeek}" value="${escapeHtml(currentTagWeek)}" />
+            </div>
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Split Day</label>
+              <select id="editWorkoutDay" class="select-input">${dayTagOpts}</select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Notes</label>
+            <input id="editWorkoutNotes" class="text-input" value="${escapeHtml(w.notes || '')}" />
+          </div>
+          <div class="space-y-2">${exBlocks}</div>
+          <button class="btn-primary w-full py-3" onclick="saveEditedWorkout('${w.id}')">Save Changes</button>
+        </div>
+      `);
+    }
+
+    function saveEditedWorkout(workoutId) {
+      const w = (state.history || []).find(item => item.id === workoutId);
+      if (!w) return;
+
+      const newDate = document.getElementById('editWorkoutDate')?.value || w.date;
+      const newDur = parseDurationToSeconds(document.getElementById('editWorkoutDur')?.value || '0');
+      const newNotes = document.getElementById('editWorkoutNotes')?.value || '';
+      const rawWeek = parseInt(document.getElementById('editWorkoutWeek')?.value || '', 10);
+      const chosenDayId = (document.getElementById('editWorkoutDay')?.value || '').trim();
+
+      let totalVol = 0;
+      (w.exercises || []).forEach((ex, exIdx) => {
+        (ex.sets || []).forEach((s, sIdx) => {
+          const wVal = parseFloat(document.getElementById(`editW_${exIdx}_${sIdx}_w`)?.value);
+          const rVal = parseInt(document.getElementById(`editW_${exIdx}_${sIdx}_r`)?.value, 10);
+          s.weight = isNaN(wVal) ? s.weight : wVal;
+          s.reps = isNaN(rVal) ? s.reps : rVal;
+          totalVol += s.weight * s.reps;
+        });
+      });
+
+      if (newDate && newDate !== w.date) {
+        const [yy, mm, dd] = newDate.split('-').map(Number);
+        const prevTime = w.timestamp ? new Date(w.timestamp) : new Date();
+        w.timestamp = new Date(yy, (mm || 1) - 1, dd || 1, prevTime.getHours(), prevTime.getMinutes(), prevTime.getSeconds()).getTime();
+      }
+
+      if (chosenDayId) {
+        const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === chosenDayId);
+        w.dayId = chosenDayId;
+        const cleanTitle = (w.workoutTitle || w.dayLabel || getBaseDayById(chosenDayId).title)
+          .replace(/^W\d+\s*D\d+\s*[•\-–]\s*/i, '')
+          .trim();
+        w.workoutTitle = cleanTitle;
+        if (!isNaN(rawWeek) && rawWeek > 0 && dayIdx !== -1) {
+          w.weekNum = rawWeek;
+          w.dayLabel = `W${rawWeek} D${dayIdx + 1} • ${cleanTitle}`;
+        } else {
+          delete w.weekNum;
+          w.dayLabel = cleanTitle;
+        }
+      }
+
+      w.date = newDate;
+      w.durationSec = newDur;
+      w.notes = newNotes;
+      w.totalVolume = Math.round(totalVol);
+
+      closeModal();
+      saveState();
+      renderCurrentTab();
+      showToast('Workout updated');
+    }
+
+    // Edit Cardio / Sauna Modal
+    function openEditCardioModal(cardioId) {
+      const c = (state.cardioLogs || []).find(item => item.id === cardioId);
+      if (!c) return;
+
+      const meta = getCardioMeta(c.type);
+      const typeOpts = CARDIO_TYPES.map(t => `<option value="${t.id}" ${t.id === c.type ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-white">Edit Activity</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Type</label>
+              <select id="editCardioType" class="select-input" onchange="onEditCardioTypeChange()">${typeOpts}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Location</label>
+              <select id="editCardioLoc" class="select-input">
+                <option value="Inside" ${c.location === 'Inside' ? 'selected' : ''}>Inside</option>
+                <option value="Outside" ${c.location === 'Outside' ? 'selected' : ''}>Outside</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
+            <input id="editCardioDate" type="date" class="text-input" value="${escapeHtml(c.date)}" />
+          </div>
+          <div class="grid ${meta.unitType === 'none' ? 'grid-cols-1' : 'grid-cols-2'} gap-2.5" id="editCardioGrid">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS or mins)</label>
+              <input id="editCardioDur" class="text-input" value="${escapeHtml(formatClock(c.durationSec || 0))}" />
+            </div>
+            <div id="editCardioDistWrap" style="${meta.unitType === 'none' ? 'display:none;' : ''}">
+              <label id="editCardioDistLabel" class="block text-xs font-bold text-slate-300 mb-1">${escapeHtml(meta.unitLabel || 'Distance')}</label>
+              <input id="editCardioDist" type="number" step="${meta.step || '0.01'}" class="text-input" value="${c.distance || 0}" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Notes</label>
+            <input id="editCardioNotes" class="text-input" value="${escapeHtml(c.notes || '')}" />
+          </div>
+          <button class="btn-primary w-full py-3" onclick="saveEditedCardio('${c.id}')">Save Changes</button>
+        </div>
+      `);
+    }
+
+    function onEditCardioTypeChange() {
+      const typeVal = document.getElementById('editCardioType')?.value || 'Running';
+      const meta = getCardioMeta(typeVal);
+      const grid = document.getElementById('editCardioGrid');
+      const wrap = document.getElementById('editCardioDistWrap');
+      const label = document.getElementById('editCardioDistLabel');
+      const input = document.getElementById('editCardioDist');
+      if (meta.unitType === 'none') {
+        if (wrap) wrap.style.display = 'none';
+        if (grid) { grid.classList.remove('grid-cols-2'); grid.classList.add('grid-cols-1'); }
+      } else {
+        if (wrap) wrap.style.display = 'block';
+        if (grid) { grid.classList.remove('grid-cols-1'); grid.classList.add('grid-cols-2'); }
+        if (label) label.textContent = meta.unitLabel;
+        if (input) input.step = meta.step;
+      }
+    }
+
+    function saveEditedCardio(cardioId) {
+      const c = (state.cardioLogs || []).find(item => item.id === cardioId);
+      if (!c) return;
+
+      c.type = document.getElementById('editCardioType')?.value || c.type;
+      const meta = getCardioMeta(c.type);
+      c.location = document.getElementById('editCardioLoc')?.value || c.location;
+      c.date = document.getElementById('editCardioDate')?.value || c.date;
+      c.durationSec = parseDurationToSeconds(document.getElementById('editCardioDur')?.value || '0') || c.durationSec;
+      c.distance = meta.unitType !== 'none' ? (parseFloat(document.getElementById('editCardioDist')?.value) || 0) : 0;
+      c.notes = document.getElementById('editCardioNotes')?.value || '';
+
+      closeModal();
+      saveState();
+      renderCurrentTab();
+      showToast('Activity updated');
+    }
+
+    // Log Missed / Past Session Modal
+    function openPastSessionModal() {
+      const today = getLocalDateKey();
+      const dayOpts = PROGRAM_DAYS.map(d => `<option value="${d.id}">${escapeHtml(d.title)}</option>`).join('');
+      const cardioOpts = CARDIO_TYPES.map(t => `<option value="${t.id}">${escapeHtml(t.label)}</option>`).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-white">Log Missed / Past Session</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Category</label>
+              <select id="pastKindSelect" class="select-input" onchange="togglePastKindFields()">
+                <option value="cardio">Cardio / Sauna</option>
+                <option value="lift">Lifting Workout</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
+              <input id="pastDateInput" type="date" class="text-input" value="${today}" />
+            </div>
+          </div>
+
+          <div id="pastCardioFields" class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Activity</label>
+                <select id="pastCardioType" class="select-input" onchange="onPastCardioTypeChange()">${cardioOpts}</select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
+                <input id="pastCardioDur" class="text-input" placeholder="20:00" />
+              </div>
+            </div>
+            <div id="pastCardioDistWrap">
+              <label id="pastCardioDistLabel" class="block text-xs font-bold text-slate-300 mb-1">Distance (Miles)</label>
+              <input id="pastCardioDist" type="number" step="0.01" class="text-input" placeholder="1.5" />
+            </div>
+          </div>
+
+          <div id="pastLiftFields" class="space-y-2.5" style="display:none;">
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Workout Template</label>
+              <select id="pastLiftDay" class="select-input">${dayOpts}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
+              <input id="pastLiftDur" class="text-input" placeholder="45:00" />
+            </div>
+          </div>
+
+          <button class="btn-primary w-full py-3" onclick="savePastSession()">Add to History</button>
+        </div>
+      `);
+    }
+
+    function onPastCardioTypeChange() {
+      const typeVal = document.getElementById('pastCardioType')?.value || 'Running';
+      const meta = getCardioMeta(typeVal);
+      const wrap = document.getElementById('pastCardioDistWrap');
+      const label = document.getElementById('pastCardioDistLabel');
+      const input = document.getElementById('pastCardioDist');
+      if (meta.unitType === 'none') {
+        if (wrap) wrap.style.display = 'none';
+      } else {
+        if (wrap) wrap.style.display = 'block';
+        if (label) label.textContent = meta.unitLabel;
+        if (input) {
+          input.placeholder = meta.placeholder;
+          input.step = meta.step;
+        }
+      }
+    }
+
+    function togglePastKindFields() {
+      const kind = document.getElementById('pastKindSelect')?.value || 'cardio';
+      const cDiv = document.getElementById('pastCardioFields');
+      const lDiv = document.getElementById('pastLiftFields');
+      if (cDiv) cDiv.style.display = kind === 'cardio' ? 'block' : 'none';
+      if (lDiv) lDiv.style.display = kind === 'lift' ? 'block' : 'none';
+    }
+
+    function savePastSession() {
+      const kind = document.getElementById('pastKindSelect')?.value || 'cardio';
+      const dateStr = document.getElementById('pastDateInput')?.value || getLocalDateKey();
+      const [yy, mm, dd] = dateStr.split('-').map(Number);
+      const ts = new Date(yy, (mm || 1) - 1, dd || 1, 12, 0, 0).getTime();
+
+      if (kind === 'cardio') {
+        const type = document.getElementById('pastCardioType')?.value || 'Running';
+        const meta = getCardioMeta(type);
+        const durSec = parseDurationToSeconds(document.getElementById('pastCardioDur')?.value || '15:00') || 900;
+        const dist = meta.unitType !== 'none' ? (parseFloat(document.getElementById('pastCardioDist')?.value) || 0) : 0;
+        state.cardioLogs.unshift({
+          id: `cd_${Date.now()}`,
+          type,
+          location: 'Inside',
+          date: dateStr,
+          timestamp: ts,
+          durationSec: durSec,
+          distance: dist,
+          notes: ''
+        });
+      } else {
+        const dayId = document.getElementById('pastLiftDay')?.value || 'd1';
+        const baseDay = getBaseDayById(dayId);
+        const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === dayId);
+        const durSec = parseDurationToSeconds(document.getElementById('pastLiftDur')?.value || '45:00') || 2700;
+        let vol = 0;
+        let setsCount = 0;
+        const exercises = baseDay.exercises.map(ex => {
+          const sets = Array.from({ length: ex.setsCount || 3 }, () => {
+            vol += (ex.defaultWeight || 0) * (ex.defaultReps || 0);
+            setsCount += 1;
+            return { weight: ex.defaultWeight, reps: ex.defaultReps, done: true };
+          });
+          return { id: ex.id, name: ex.name, muscle: ex.muscle, effort: 3, sets };
+        });
+        state.history.unshift({
+          id: `wk_${Date.now()}`,
+          dayId,
+          dayLabel: `W${state.currentWeek} D${dayIdx + 1} • ${baseDay.title}`,
+          workoutTitle: baseDay.title,
+          date: dateStr,
+          timestamp: ts,
+          durationSec: durSec,
+          totalVolume: Math.round(vol),
+          totalSets: setsCount,
+          notes: 'Past session logged',
+          exercises
+        });
+      }
+
+      closeModal();
+      saveState();
+      renderProgressTab();
+      showToast('Past session added!');
+    }
+
+    // =========================================================================
+    // 11. AI COACH TAB (GEMINI 3 FLASH + ANALYZE DATE PICKER + SWAP ADDER)
+    // =========================================================================
+    function renderCoachTab() {
+      const messagesHtml = (state.chatMessages || []).map(m => {
+        const isUser = m.role === 'user';
+        const sender = isUser ? 'You' : 'Coach Chad';
+        const tsHtml = m.timestamp ? `<span>${escapeHtml(m.timestamp)}</span>` : '';
+        return `<div class="chat-bubble ${isUser ? 'user' : 'assistant'}"><div class="chat-meta"><span>${sender}</span>${tsHtml}</div><div class="chat-body">${escapeHtml(m.text)}</div></div>`;
+      }).join('');
+
+      const pendingSwapHtml = state.pendingSwapAsk ? `
+        <div class="p-3 rounded-xl bg-sky-950/60 border border-sky-500/40 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-sky-300">
+              Swapping: ${escapeHtml(state.pendingSwapAsk.exName)}
+            </span>
+            <button class="text-xs text-slate-400" onclick="dismissPendingCoachSwap()">Dismiss</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="coachSuggestedSwapInput" class="text-input" placeholder="Enter Coach's suggested exercise..." />
+            <button class="btn-primary shrink-0" onclick="applyPendingCoachSwapFromBar()">Add & Use</button>
+          </div>
+        </div>
+      ` : '';
+
+      const html = `
+        <!-- Gemini API Key & Quick Check-ins -->
+        <div class="card space-y-3">
+          <div>
+            <label class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">
+              Gemini API Key (${state.geminiApiKey ? 'Saved on Device' : 'Required for AI Replies'})
+            </label>
+            <div class="flex gap-2">
+              <input
+                id="geminiKeyInput"
+                type="password"
+                class="text-input"
+                placeholder="Paste Google AI Studio key (AIza...)"
+                value="${escapeHtml(state.geminiApiKey || '')}"
+              />
+              <button class="btn-secondary shrink-0 px-4" onclick="saveGeminiApiKey()">Save</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary py-2.5" onclick="openAnalyzeDateModal()">Analyze Date...</button>
+            <button class="btn-secondary py-2.5" onclick="triggerCardioRecoveryCheck()">Cardio & Recovery Check</button>
+          </div>
+        </div>
+
+        <!-- Chat Feed & Input -->
+        <div class="card space-y-3">
+          <div id="coachChatList" class="chat-list">
+            ${messagesHtml}
+          </div>
+
+          ${pendingSwapHtml}
+
+          <div class="flex gap-2 pt-1">
+            <input
+              id="coachChatInput"
+              class="text-input"
+              placeholder="Ask Coach Chad anything..."
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleSendChatInput(); }"
+            />
+            <button class="btn-primary shrink-0 px-4" onclick="handleSendChatInput()">Send</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('appMain').innerHTML = html;
+      const listEl = document.getElementById('coachChatList');
+      if (listEl) listEl.scrollTop = listEl.scrollHeight;
+    }
+
+    function saveGeminiApiKey() {
+      const val = (document.getElementById('geminiKeyInput')?.value || '').trim();
+      state.geminiApiKey = val;
+      saveState();
+      renderCoachTab();
+      showToast(val ? 'Gemini API key saved' : 'API key cleared');
+    }
+
+    function openAnalyzeDateModal() {
+      const today = getLocalDateKey();
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-base font-extrabold text-white">Analyze Training Date</h3>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Pick any date to have Coach Chad review your lifting volume, effort ratings, cardio pace, and sauna recovery.</p>
+        <input id="analyzeDatePicker" type="date" class="text-input mb-3" value="${today}" />
+        <button class="btn-primary w-full py-3" onclick="runDateAnalysis()">Analyze Selected Date</button>
+      `);
+    }
+
+    function runDateAnalysis() {
+      const picked = document.getElementById('analyzeDatePicker')?.value || getLocalDateKey();
+      closeModal();
+      const lifts = (state.history || []).filter(w => w.date === picked);
+      const cardios = (state.cardioLogs || []).filter(c => c.date === picked);
+
+      if (lifts.length === 0 && cardios.length === 0) {
+        sendCoachMessage(`Please review my training and recovery for ${picked} (looks like a rest day with no logged sessions).`);
+        return;
+      }
+      sendCoachMessage(`Please analyze my logged training, effort levels, cardio, and sauna recovery on ${picked} and tell me how to approach my next workout.`);
+    }
+
+    function triggerCardioRecoveryCheck() {
+      sendCoachMessage('Check my recent lifting effort levels alongside my cardio and sauna sessions over the last week. How is my recovery looking?');
+    }
+
+    function handleSendChatInput() {
+      const inputEl = document.getElementById('coachChatInput');
+      const text = (inputEl?.value || '').trim();
+      if (!text) return;
+      inputEl.value = '';
+      sendCoachMessage(text);
+    }
+
+    function buildCoachContextSummary() {
+      const recentLifts = (state.history || []).slice(0, 5).map(w => {
+        const baseDay = getBaseDayById(w.dayId || '');
+        const exSummary = (w.exercises || []).map((ex, idx) => {
+          const top = (ex.sets || [])[ex.sets.length - 1];
+          const slotInfo = baseDay?.exercises?.[idx] ? ` [Slot: ${baseDay.exercises[idx].muscle}]` : '';
+          return `${ex.name}${slotInfo}: ${top ? `${top.weight}x${top.reps}` : ''} (Effort ${ex.effort}/5)`;
+        }).join('; ');
+        return `- ${w.date} | ${w.dayLabel} | Vol: ${w.totalVolume} lbs | ${exSummary}`;
+      }).join('\n');
+
+      const recentCardio = (state.cardioLogs || []).slice(0, 6).map(c => {
+        const pace = c.distance ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
+        const distStr = c.distance ? formatCardioAmount(c.type, c.distance) : '';
+        return `- ${c.date} | ${c.type} (${c.location}) | ${formatClock(c.durationSec)} ${distStr ? `| ${distStr} (${pace})` : ''}`;
+      }).join('\n');
+
+      const recentWeights = [...(state.weightLogs || [])]
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+        .slice(0, 5)
+        .map(w => `${w.date}: ${w.weight} lbs`)
+        .join(', ');
+
+      const nextDay = getBaseDayById(getNextScheduledDayId());
+
+      return `
+Athlete Profile: 40-year-old male, 6'2", ~225 lbs, training 5-day full-body split (Push, Pull, Legs, Chest/Arms, Back/Arms) with conditioning (running/biking/walk/row/swim/stairs) and sauna heat recovery.
+Recent Body Weight Weigh-Ins: ${recentWeights || 'None logged yet.'}
+Next Scheduled Workout: Week ${state.currentWeek} ${nextDay.title}
+Recent Lifting History (with muscle slot context for custom swaps):
+${recentLifts || 'None logged yet.'}
+Recent Cardio & Sauna History:
+${recentCardio || 'None logged yet.'}
+      `.trim();
+    }
+
+    async function sendCoachMessage(userText) {
+      state.chatMessages.push({
+        role: 'user',
+        text: userText,
+        timestamp: formatNowChatTimestamp()
+      });
+
+      const thinkingIndex = state.chatMessages.length;
+      state.chatMessages.push({
+        role: 'assistant',
+        text: 'Coach Chad is reviewing your numbers...',
+        timestamp: ''
+      });
+      renderCoachTab();
+
+      if (!state.geminiApiKey) {
+        state.chatMessages[thinkingIndex] = {
+          role: 'assistant',
+          text: 'Paste your free Google AI Studio (Gemini) API key in the box above and tap Save so I can analyze your workouts and reply!',
+          timestamp: formatNowChatTimestamp()
+        };
+        saveState();
+        renderCoachTab();
+        return;
+      }
+
+      const systemInstruction = `You are Coach Chad, a supportive, sharp, practical strength & conditioning coach inside the app "THE PROCESS". Match the athlete's tone and message length: for quick greetings, casual check-ins, or simple questions (like "We live?"), give a short, natural 1–3 sentence reply without dumping a full workout/RPE breakdown or bullet list unless asked or directly relevant. Keep deeper coaching replies concise (2–4 short sentences or crisp bullets), plain text without markdown asterisks (**), and grounded in the athlete's real workout, effort (1-5 RPE), cardio, and sauna logs.\n\n${buildCoachContextSummary()}`;
+
+      const conversationHistory = state.chatMessages
+        .slice(0, thinkingIndex)
+        .slice(-10)
+        .map(m => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.text }]
+        }));
+
+      const models = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      let replyText = '';
+      let lastErr = '';
+
+      for (const modelName of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(state.geminiApiKey)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: conversationHistory,
+              generationConfig: { temperature: 0.7, maxOutputTokens: 650 }
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            lastErr = data?.error?.message || `HTTP ${res.status}`;
+            continue;
+          }
+          const candidateText = data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '';
+          if (candidateText.trim()) {
+            replyText = candidateText.trim();
+            break;
+          }
+        } catch (err) {
+          lastErr = err.message || 'Network error';
+        }
+      }
+
+      state.chatMessages[thinkingIndex] = {
+        role: 'assistant',
+        text: replyText || `Couldn't reach Gemini (${lastErr || 'verify API key'}). Double-check your Google AI Studio key above and try again.`,
+        timestamp: formatNowChatTimestamp()
+      };
+
+      saveState();
+      renderCoachTab();
+    }
+
+    // =========================================================================
+    // 12. NAVIGATION & MODAL SHELL
+    // =========================================================================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
+      });
+      renderCurrentTab();
+    }
+
+    function renderCurrentTab() {
+      if (state.activeTab === 'workout') renderWorkoutTab();
+      else if (state.activeTab === 'cardio') renderCardioTab();
+      else if (state.activeTab === 'progress') renderProgressTab();
+      else if (state.activeTab === 'coach') renderCoachTab();
+    }
+
+    function openModal(innerHtml) {
+      const backdrop = document.getElementById('appModal');
+      const content = document.getElementById('appModalContent');
+      if (!backdrop || !content) return;
+      content.innerHTML = innerHtml;
+      backdrop.classList.add('open');
+    }
+
+    function closeModal() {
+      const backdrop = document.getElementById('appModal');
+      if (backdrop) backdrop.classList.remove('open');
+    }
+
+    // =========================================================================
+    // 13. APP BOOTSTRAP
+    // =========================================================================
+    function initApp() {
+      loadLocalState();
+      updateTimerUI();
+      switchTab(state.activeTab || 'workout');
+
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (state.stopwatchRunning) {
+          updateTimerUI();
+        }
+      }, 1000);
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && state.stopwatchRunning) {
+          updateTimerUI();
+        }
+      });
+
+      if (cloudConfig.url && cloudConfig.anonKey) {
+        pullStateFromCloud(true);
+      }
+    }
+
+    window.addEventListener('load', initApp);
+  </script>
+</body>
+</html>
