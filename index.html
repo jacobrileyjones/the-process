@@ -1880,6 +1880,98 @@
     // =========================================================================
     // 6. SMART WEIGHT HYDRATION, PR SPARKLINES & DYNAMIC COACH GUIDANCE
     // =========================================================================
+    function getBaseDayById(dayId) {
+      return PROGRAM_DAYS.find(d => d.id === dayId) || PROGRAM_DAYS[0];
+    }
+
+    function hydrateTargetsFromHistory(exerciseName, exerciseId, fallbackWeight, fallbackReps) {
+      const canonLower = getCanonicalExerciseName(exerciseName).toLowerCase();
+      const rawLower = (exerciseName || '').trim().toLowerCase();
+
+      if (state.swapTargets) {
+        const directTarget = state.swapTargets[canonLower] || state.swapTargets[rawLower];
+        if (directTarget && (Number(directTarget.weight) > 0 || Number(directTarget.reps) > 0)) {
+          return {
+            weight: Number(directTarget.weight) || 0,
+            reps: Number(directTarget.reps) || fallbackReps
+          };
+        }
+      }
+
+      for (const w of (state.history || [])) {
+        if (!Array.isArray(w.exercises)) continue;
+        for (const ex of w.exercises) {
+          const exCanonLower = getCanonicalExerciseName(ex.name).toLowerCase();
+          const exRawLower = (ex.name || '').trim().toLowerCase();
+          const nameMatches = canonLower && (exCanonLower === canonLower || exRawLower === rawLower);
+          const idMatches = exerciseId && ex.id === exerciseId;
+
+          if ((nameMatches || idMatches) && Array.isArray(ex.sets) && ex.sets.length > 0) {
+            const validSets = ex.sets.filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0);
+            if (validSets.length > 0) {
+              const refSet = validSets[0];
+              return {
+                weight: Number(refSet.weight) || 0,
+                reps: Number(refSet.reps) || fallbackReps
+              };
+            }
+          }
+        }
+      }
+
+      return {
+        weight: fallbackWeight,
+        reps: fallbackReps
+      };
+    }
+
+    function ensureDaySession(dayId) {
+      const baseDay = getBaseDayById(dayId);
+      if (!state.activeSession || typeof state.activeSession !== 'object') {
+        state.activeSession = {};
+      }
+      if (!state.activeSession[dayId]) {
+        const exercises = baseDay.exercises.map(ex => ({ ...ex }));
+        const setsByExId = {};
+        const effortByExId = {};
+        exercises.forEach(ex => {
+          const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
+          setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
+            weight: hydrated.weight,
+            reps: hydrated.reps,
+            done: false
+          }));
+          effortByExId[ex.id] = 3;
+        });
+        state.activeSession[dayId] = {
+          workoutTitle: baseDay.title,
+          exercises,
+          setsByExId,
+          effortByExId,
+          notes: ''
+        };
+      } else {
+        const sess = state.activeSession[dayId];
+        if (!Array.isArray(sess.exercises) || sess.exercises.length === 0) {
+          sess.exercises = baseDay.exercises.map(ex => ({ ...ex }));
+        }
+        if (!sess.setsByExId || typeof sess.setsByExId !== 'object') sess.setsByExId = {};
+        if (!sess.effortByExId || typeof sess.effortByExId !== 'object') sess.effortByExId = {};
+        sess.exercises.forEach(ex => {
+          if (!Array.isArray(sess.setsByExId[ex.id]) || sess.setsByExId[ex.id].length === 0) {
+            const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
+            sess.setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
+              weight: hydrated.weight,
+              reps: hydrated.reps,
+              done: false
+            }));
+          }
+          if (!sess.effortByExId[ex.id]) sess.effortByExId[ex.id] = 3;
+        });
+      }
+      return state.activeSession[dayId];
+    }
+
     function getCanonicalExerciseName(rawName) {
       let current = (rawName || '').trim();
       if (!current) return '';
@@ -2142,74 +2234,75 @@
       return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
     }
 
-    function getBaseDayById(dayId) {
-      return PROGRAM_DAYS.find(d => d.id === dayId) || PROGRAM_DAYS[0];
+    function parseWorkoutWeekDay(w) {
+      const label = `${w?.dayLabel || ''} ${w?.workoutTitle || ''}`.trim();
+      const m = label.match(/\bW(\d+)\s*D(\d+)\b/i);
+      if (m) {
+        return { week: parseInt(m[1], 10), dayNum: parseInt(m[2], 10) };
+      }
+      if (Number.isInteger(w?.weekNum) && w.weekNum > 0) {
+        const inferredId = inferWorkoutDayId(w);
+        const idx = PROGRAM_DAYS.findIndex(d => d.id === inferredId);
+        if (idx !== -1) return { week: w.weekNum, dayNum: idx + 1 };
+      }
+      return null;
     }
 
-    function hydrateTargetsFromHistory(exerciseName, exerciseId, fallbackWeight, fallbackReps) {
-      const targetName = (exerciseName || '').trim().toLowerCase();
-
-      if (targetName && state.swapTargets && state.swapTargets[targetName]) {
-        const saved = state.swapTargets[targetName];
-        if (saved.weight !== undefined && saved.reps !== undefined) {
-          return { weight: saved.weight, reps: saved.reps };
-        }
+    function inferWorkoutDayId(w) {
+      if (w?.dayId && PROGRAM_DAYS.some(d => d.id === w.dayId)) {
+        return w.dayId;
       }
-
-      if (Array.isArray(state.history)) {
-        for (const workout of state.history) {
-          if (!Array.isArray(workout.exercises)) continue;
-          for (const ex of workout.exercises) {
-            const histName = (ex.name || '').trim().toLowerCase();
-            if ((targetName && histName === targetName) || (exerciseId && ex.id === exerciseId)) {
-              const validSets = (ex.sets || []).filter(s => Number(s.weight) > 0 || Number(s.reps) > 0);
-              if (validSets.length > 0) {
-                const topSet = validSets[validSets.length - 1];
-                return {
-                  weight: Number(topSet.weight) || fallbackWeight,
-                  reps: Number(topSet.reps) || fallbackReps
-                };
-              }
-            }
-          }
-        }
-      }
-
-      return { weight: fallbackWeight, reps: fallbackReps };
-    }
-
-    function ensureDaySession(dayId) {
-      const baseDay = getBaseDayById(dayId);
-      if (!state.activeSession[dayId]) {
-        const exercises = baseDay.exercises.map(ex => ({ ...ex }));
-        const setsByExId = {};
-        const effortByExId = {};
-        exercises.forEach(ex => {
-          const hydrated = hydrateTargetsFromHistory(ex.name, ex.id, ex.defaultWeight, ex.defaultReps);
-          setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
-            weight: hydrated.weight,
-            reps: hydrated.reps,
-            done: false
-          }));
-          effortByExId[ex.id] = 3;
-        });
-        state.activeSession[dayId] = {
-          workoutTitle: baseDay.title,
-          exercises,
-          setsByExId,
-          effortByExId,
-          notes: ''
-        };
-      }
-      return state.activeSession[dayId];
+      const text = `${w?.dayLabel || ''} ${w?.workoutTitle || ''}`.toLowerCase();
+      const dMatch = text.match(/\bd([1-5])\b/);
+      if (dMatch) return `d${dMatch[1]}`;
+      if (text.includes('push')) return 'd1';
+      if (text.includes('pull')) return 'd2';
+      if (text.includes('leg')) return 'd3';
+      if (text.includes('upper a') || text.includes('chest/arms')) return 'd4';
+      if (text.includes('upper b') || text.includes('back/arms')) return 'd5';
+      return '';
     }
 
     function isDayCompletedInCurrentWeek(dayId) {
       const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === dayId);
       if (dayIdx === -1) return false;
       const dayNum = dayIdx + 1;
-      const prefix = `W${state.currentWeek} D${dayNum}`;
-      return (state.history || []).some(w => (w.dayLabel || '').startsWith(prefix));
+      const history = state.history || [];
+
+      // 1. Direct match on explicit week/day tags (e.g., "W2 D1 • ...")
+      const hasExplicitMatch = history.some(w => {
+        const parsed = parseWorkoutWeekDay(w);
+        return parsed && parsed.week === state.currentWeek && parsed.dayNum === dayNum;
+      });
+      if (hasExplicitMatch) return true;
+
+      // 2. Fallback for workouts logged earlier in the current cycle (untagged or still carrying previous week's tag)
+      const currWeekTagged = history
+        .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
+        .filter(x => x.parsed && x.parsed.week === state.currentWeek);
+
+      if (currWeekTagged.length > 0) {
+        const maxTaggedDay = Math.max(...currWeekTagged.map(x => x.parsed.dayNum));
+        const maxTaggedTs = Math.max(...currWeekTagged.map(x => Number(x.w.timestamp) || 0));
+        const prevWeekLaterDays = history
+          .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
+          .filter(x => x.parsed && x.parsed.week === state.currentWeek - 1 && x.parsed.dayNum > dayNum);
+        const prevWeekBoundaryTs = prevWeekLaterDays.length
+          ? Math.max(...prevWeekLaterDays.map(x => Number(x.w.timestamp) || 0))
+          : 0;
+
+        if (dayNum < maxTaggedDay && maxTaggedTs > 0) {
+          return history.some(w => {
+            const wParsed = parseWorkoutWeekDay(w);
+            if (wParsed && wParsed.week !== state.currentWeek - 1) return false;
+            if (inferWorkoutDayId(w) !== dayId) return false;
+            const ts = Number(w.timestamp) || 0;
+            return ts > prevWeekBoundaryTs && ts <= maxTaggedTs && (maxTaggedTs - ts) <= 7 * 86400000;
+          });
+        }
+      }
+
+      return false;
     }
 
     function getNextScheduledDayId() {
@@ -4100,6 +4193,16 @@
       const w = (state.history || []).find(item => item.id === workoutId);
       if (!w) return;
 
+      const parsedTag = parseWorkoutWeekDay(w);
+      const inferredDayId = inferWorkoutDayId(w);
+      const currentTagWeek = parsedTag ? parsedTag.week : '';
+      const currentTagDayId = parsedTag ? (`d${parsedTag.dayNum}`) : inferredDayId;
+
+      const dayTagOpts = [
+        `<option value="">Unassigned</option>`,
+        ...PROGRAM_DAYS.map((d, idx) => `<option value="${d.id}" ${currentTagDayId === d.id ? 'selected' : ''}>D${idx + 1} • ${escapeHtml(d.shortLabel)}</option>`)
+      ].join('');
+
       const exBlocks = (w.exercises || []).map((ex, exIdx) => {
         const setRows = (ex.sets || []).map((s, sIdx) => `
           <div class="grid grid-cols-3 gap-2 items-center mt-1.5">
@@ -4123,13 +4226,23 @@
         </div>
         <div class="space-y-3">
           <div class="grid grid-cols-2 gap-2">
-            <div>
+            <div class="min-w-0">
               <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
               <input id="editWorkoutDate" type="date" class="text-input" value="${escapeHtml(w.date)}" />
             </div>
-            <div>
+            <div class="min-w-0">
               <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
               <input id="editWorkoutDur" class="text-input" value="${escapeHtml(formatClock(w.durationSec || 0))}" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Week # (Optional)</label>
+              <input id="editWorkoutWeek" type="number" min="1" inputmode="numeric" class="text-input" placeholder="e.g. ${state.currentWeek}" value="${escapeHtml(currentTagWeek)}" />
+            </div>
+            <div class="min-w-0">
+              <label class="block text-xs font-bold text-slate-300 mb-1">Split Day</label>
+              <select id="editWorkoutDay" class="select-input">${dayTagOpts}</select>
             </div>
           </div>
           <div>
@@ -4149,6 +4262,8 @@
       const newDate = document.getElementById('editWorkoutDate')?.value || w.date;
       const newDur = parseDurationToSeconds(document.getElementById('editWorkoutDur')?.value || '0');
       const newNotes = document.getElementById('editWorkoutNotes')?.value || '';
+      const rawWeek = parseInt(document.getElementById('editWorkoutWeek')?.value || '', 10);
+      const chosenDayId = (document.getElementById('editWorkoutDay')?.value || '').trim();
 
       let totalVol = 0;
       (w.exercises || []).forEach((ex, exIdx) => {
@@ -4161,6 +4276,28 @@
         });
       });
 
+      if (newDate && newDate !== w.date) {
+        const [yy, mm, dd] = newDate.split('-').map(Number);
+        const prevTime = w.timestamp ? new Date(w.timestamp) : new Date();
+        w.timestamp = new Date(yy, (mm || 1) - 1, dd || 1, prevTime.getHours(), prevTime.getMinutes(), prevTime.getSeconds()).getTime();
+      }
+
+      if (chosenDayId) {
+        const dayIdx = PROGRAM_DAYS.findIndex(d => d.id === chosenDayId);
+        w.dayId = chosenDayId;
+        const cleanTitle = (w.workoutTitle || w.dayLabel || getBaseDayById(chosenDayId).title)
+          .replace(/^W\d+\s*D\d+\s*[•\-–]\s*/i, '')
+          .trim();
+        w.workoutTitle = cleanTitle;
+        if (!isNaN(rawWeek) && rawWeek > 0 && dayIdx !== -1) {
+          w.weekNum = rawWeek;
+          w.dayLabel = `W${rawWeek} D${dayIdx + 1} • ${cleanTitle}`;
+        } else {
+          delete w.weekNum;
+          w.dayLabel = cleanTitle;
+        }
+      }
+
       w.date = newDate;
       w.durationSec = newDur;
       w.notes = newNotes;
@@ -4168,7 +4305,7 @@
 
       closeModal();
       saveState();
-      renderProgressTab();
+      renderCurrentTab();
       showToast('Workout updated');
     }
 
