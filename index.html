@@ -1309,64 +1309,89 @@
         }
       }
 
-      if (typeof rawTs === 'string' && rawTs.trim()) {
-        const parsed = Date.parse(rawTs);
-        if (!isNaN(parsed) && parsed > 946684800000) {
-          const d = new Date(parsed);
-          return { date: getLocalDateKey(d), timestamp: d.getTime() };
+      const str = String(rawDate || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+        const [yy, mm, dd] = str.split('-').map(Number);
+        const fallbackTs = idTs || new Date(yy, mm - 1, dd, 12, 0, 0).getTime();
+        return { date: str, timestamp: fallbackTs };
+      }
+
+      if (str) {
+        const cleaned = str.replace('•', ' ').replace(/\s+/g, ' ').trim();
+        let parsed = new Date(cleaned);
+        if (isNaN(parsed.getTime()) || parsed.getFullYear() < 2020) {
+          parsed = new Date(`${cleaned} ${now.getFullYear()}`);
+        }
+        if (!isNaN(parsed.getTime())) {
+          if (parsed.getTime() > now.getTime() + 86400000 * 30) {
+            parsed.setFullYear(parsed.getFullYear() - 1);
+          }
+          return { date: getLocalDateKey(parsed), timestamp: idTs || parsed.getTime() };
         }
       }
 
-      if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
-        const cleanDate = rawDate.trim();
-        if (idTs > 946684800000 && getLocalDateKey(new Date(idTs)) === cleanDate) {
-          return { date: cleanDate, timestamp: idTs };
-        }
-        const [yy, mm, dd] = cleanDate.split('-').map(Number);
-        return { date: cleanDate, timestamp: new Date(yy, mm - 1, dd, 12, 0, 0).getTime() };
+      const fallbackDate = idTs ? new Date(idTs) : now;
+      return { date: getLocalDateKey(fallbackDate), timestamp: idTs || fallbackDate.getTime() };
+    }
+
+    function extractLegacyDurationSec(item) {
+      if (!item || typeof item !== 'object') return 0;
+      const secCandidates = [
+        item.durationSec,
+        item.durationSeconds,
+        item.seconds,
+        item.elapsedSec,
+        item.totalSeconds,
+        item.timeSec,
+        item.timeSeconds
+      ];
+      for (const val of secCandidates) {
+        const n = Number(val);
+        if (!isNaN(n) && n > 0) return Math.round(n);
       }
 
-      if (typeof rawDate === 'string' && rawDate.trim()) {
-        const months = {
-          jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-          jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
-        };
-        const m = rawDate.trim().match(/^([A-Za-z]{3,9})\s+(\d{1,2})(?:,?\s*(\d{4}))?(?:\s*[•,\-]\s*(\d{1,2}):(\d{2})\s*(AM|PM))?/i);
+      const strCandidates = [
+        item.duration,
+        item.time,
+        item.durationText,
+        item.durationStr,
+        item.elapsed,
+        item.length
+      ];
+      for (const val of strCandidates) {
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          const parsed = parseDurationToSeconds(val);
+          if (parsed > 0) return parsed;
+        }
+      }
+
+      const minCandidates = [
+        item.durationMin,
+        item.durationMinutes,
+        item.minutes,
+        item.mins,
+        item.timeMin,
+        item.timeMinutes
+      ];
+      for (const val of minCandidates) {
+        const n = parseFloat(val);
+        if (!isNaN(n) && n > 0) return Math.round(n * 60);
+      }
+
+      const dist = Number(item.distance) || 0;
+      if (dist > 0 && typeof item.pace === 'string' && item.pace.includes(':')) {
+        const m = item.pace.match(/(\d+):(\d{2})/);
         if (m) {
-          const monIdx = months[m[1].slice(0, 3).toLowerCase()];
-          const dayNum = parseInt(m[2], 10);
-          if (monIdx !== undefined && dayNum >= 1 && dayNum <= 31) {
-            let yearNum = m[3] ? parseInt(m[3], 10) : now.getFullYear();
-            let hr = 12;
-            let min = 0;
-            if (m[4] && m[5]) {
-              hr = parseInt(m[4], 10);
-              min = parseInt(m[5], 10);
-              const ampm = (m[6] || '').toUpperCase();
-              if (ampm === 'PM' && hr < 12) hr += 12;
-              if (ampm === 'AM' && hr === 12) hr = 0;
-            }
-            let d = new Date(yearNum, monIdx, dayNum, hr, min, 0);
-            if (!m[3] && d.getTime() - now.getTime() > 45 * 86400000) {
-              d = new Date(yearNum - 1, monIdx, dayNum, hr, min, 0);
-            }
-            return { date: getLocalDateKey(d), timestamp: d.getTime() };
+          const secPerUnit = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+          if (secPerUnit > 0) {
+            const meta = getCardioMeta(item.type || 'Running');
+            if (meta.paceMode === 'pace_500m') return Math.round(secPerUnit * (dist / 500));
+            if (meta.paceMode === 'pace_100m') return Math.round(secPerUnit * (dist / 100));
+            return Math.round(secPerUnit * dist);
           }
         }
-
-        const fallbackParsed = Date.parse(rawDate.replace(/•/g, ' '));
-        if (!isNaN(fallbackParsed) && fallbackParsed > 946684800000) {
-          const d = new Date(fallbackParsed);
-          return { date: getLocalDateKey(d), timestamp: d.getTime() };
-        }
       }
-
-      if (idTs > 946684800000) {
-        const d = new Date(idTs);
-        return { date: getLocalDateKey(d), timestamp: d.getTime() };
-      }
-
-      return { date: getLocalDateKey(now), timestamp: now.getTime() };
+      return 0;
     }
 
     function normalizeState() {
@@ -1417,7 +1442,7 @@
           timestamp: parsed.timestamp,
           workoutTitle: title,
           dayLabel: w.dayLabel || title,
-          durationSec: Number(w.durationSec) || parseDurationToSeconds(w.duration) || 0,
+          durationSec: extractLegacyDurationSec(w),
           totalSets: Number(w.totalSets) || computedSets,
           totalVolume: Math.round(Number(w.totalVolume) || computedVol),
           exercises
@@ -1433,7 +1458,7 @@
           location: c.location || c.environment || c.env || 'Inside',
           date: parsed.date,
           timestamp: parsed.timestamp,
-          durationSec: Number(c.durationSec) || parseDurationToSeconds(c.duration) || 0,
+          durationSec: extractLegacyDurationSec(c),
           distance: Number(c.distance) || 0
         };
       });
@@ -3526,7 +3551,7 @@
       const totals = computeMonthlyTotals(year, month);
 
       const cardioModalityKeys = ['Running', 'Biking', 'Treadmill Walk', 'Row Indoor', 'Swim', 'Stair Stepper'];
-      const activeCardioCards = cardioModalityKeys
+      const activeCardioTiles = cardioModalityKeys
         .map(key => {
           const item = totals.cardioBreakdown[key];
           if (!item || item.sessions === 0) return '';
@@ -3542,31 +3567,47 @@
           ].filter(Boolean).join(' • ');
 
           return `
-            <div class="stat-tile">
+            <div class="stat-tile flex flex-col justify-between">
               <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">${escapeHtml(key)}</div>
               <div class="text-sm font-extrabold text-white mt-0.5">${escapeHtml(formattedAmt)}</div>
               <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(subStat)}</div>
             </div>
           `;
         })
-        .filter(Boolean)
-        .join('');
+        .filter(Boolean);
 
       const saunaMins = Math.round(totals.saunaSec / 60);
 
-      // Body weight summary for Progress tab
+      // Body weight summary tile paired neatly in the 2-column grid alongside active cardio tiles
       const sortedWeightsDesc = [...(state.weightLogs || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.timestamp || 0) - (a.timestamp || 0));
       const latestWeight = sortedWeightsDesc[0];
       const firstWeight = sortedWeightsDesc[sortedWeightsDesc.length - 1];
-      let weightSummaryText = 'No weigh-ins logged yet';
+      let bwSubText = 'Tap to view graph';
       if (latestWeight) {
-        let deltaStr = '';
         if (sortedWeightsDesc.length > 1 && firstWeight) {
           const d = Number((latestWeight.weight - firstWeight.weight).toFixed(1));
-          deltaStr = ` • ${d > 0 ? '+' : ''}${d} lbs total`;
+          bwSubText = `${d > 0 ? '+' : ''}${d} lbs total • Graph`;
+        } else {
+          bwSubText = `${formatDisplayDate(latestWeight.date)} • Graph`;
         }
-        weightSummaryText = `${latestWeight.weight} lbs${deltaStr}`;
       }
+      const bwColSpan = activeCardioTiles.length % 2 === 0 ? 'col-span-2' : '';
+      const bodyWeightTileHtml = `
+        <div class="stat-tile ${bwColSpan} flex items-center justify-between gap-2 cursor-pointer" onclick="openWeightChartModal()">
+          <div class="min-w-0">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Body Weight</div>
+            <div class="text-sm font-extrabold text-white mt-0.5 truncate">${latestWeight ? `${latestWeight.weight} lbs` : 'No weigh-ins'}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${escapeHtml(bwSubText)}</div>
+          </div>
+          <span class="badge-chip badge-sky shrink-0">📈</span>
+        </div>
+      `;
+      const cardioAndWeightGridHtml = `
+        <div class="grid grid-cols-2 gap-2">
+          ${activeCardioTiles.join('')}
+          ${bodyWeightTileHtml}
+        </div>
+      `;
 
       const dotsByDate = {};
       (state.history || []).forEach(w => {
@@ -3630,10 +3671,9 @@
         : filtered.map(entry => {
           if (entry.kind === 'lift') {
             const w = entry.item;
-            const meta = [
-              formatDisplayDate(w.date, w.timestamp),
-              w.durationSec ? `Time: ${formatClock(w.durationSec)}` : '',
-              `${w.totalSets || 0} sets`
+            const subMeta = [
+              `${w.totalSets || 0} sets`,
+              w.durationSec ? `Time: ${formatClock(w.durationSec)}` : ''
             ].filter(Boolean).join(' • ');
 
             const setDetailsHtml = (w.exercises || []).map(ex => {
@@ -3651,21 +3691,22 @@
             }).join('');
 
             return `
-              <div class="card">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="cursor-pointer" onclick="toggleProgressWorkoutSets('${w.id}')">
-                    <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel || 'Lifting Session')}</h4>
-                    <div class="text-xs text-slate-400 mt-1">${escapeHtml(meta)}</div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                    <span class="badge-chip">${(w.totalVolume || 0).toLocaleString()} lbs</span>
-                    <button class="btn-secondary" onclick="toggleProgressWorkoutSets('${w.id}')">Sets</button>
-                    <button class="btn-secondary" onclick="openEditWorkoutModal('${w.id}')">Edit</button>
-                    <button class="btn-danger" onclick="confirmDeleteLog('lift', '${w.id}')">Delete</button>
-                  </div>
+              <div class="card space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(formatDisplayDate(w.date, w.timestamp))}</span>
+                  <span class="badge-chip">${(w.totalVolume || 0).toLocaleString()} lbs</span>
                 </div>
-                ${w.notes ? `<div class="mt-2 text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(w.notes)}</div>` : ''}
-                <div id="progSets_${w.id}" style="display:none;" class="mt-3 bg-slate-900/75 border border-slate-800 rounded-xl px-3 py-1">
+                <div class="cursor-pointer" onclick="toggleProgressWorkoutSets('${w.id}')">
+                  <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel || 'Lifting Session')}</h4>
+                  <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta)}</div>
+                </div>
+                ${w.notes ? `<div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(w.notes)}</div>` : ''}
+                <div class="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  <button class="btn-secondary py-1.5 px-3" onclick="toggleProgressWorkoutSets('${w.id}')">View Sets</button>
+                  <button class="btn-secondary py-1.5 px-3" onclick="openEditWorkoutModal('${w.id}')">Edit</button>
+                  <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('lift', '${w.id}')">Delete</button>
+                </div>
+                <div id="progSets_${w.id}" style="display:none;" class="bg-slate-900/75 border border-slate-800 rounded-xl px-3 py-1">
                   ${setDetailsHtml || '<div class="text-xs text-slate-400 py-2">No individual sets recorded.</div>'}
                 </div>
               </div>
@@ -3674,30 +3715,30 @@
             const c = entry.item;
             const paceTxt = c.distance ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
             const distTxt = c.distance ? formatCardioAmount(c.type, c.distance) : '';
-            const meta = [
-              formatDisplayDate(c.date, c.timestamp),
+            const subMeta = [
               c.location || '',
-              formatClock(c.durationSec),
+              c.durationSec > 0 ? formatClock(c.durationSec) : '',
               distTxt,
               paceTxt
             ].filter(Boolean).join(' • ');
 
             return `
-              <div class="card">
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(c.type)}</h4>
-                    <div class="text-xs text-slate-400 mt-1">${escapeHtml(meta)}</div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                    <span class="badge-chip ${c.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">
-                      ${c.type === 'Sauna' ? 'Heat Recovery' : 'Cardio'}
-                    </span>
-                    <button class="btn-secondary" onclick="openEditCardioModal('${c.id}')">Edit</button>
-                    <button class="btn-danger" onclick="confirmDeleteLog('cardio', '${c.id}')">Delete</button>
-                  </div>
+              <div class="card space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(formatDisplayDate(c.date, c.timestamp))}</span>
+                  <span class="badge-chip ${c.type === 'Sauna' ? 'badge-amber' : 'badge-sky'}">
+                    ${c.type === 'Sauna' ? 'Heat Recovery' : 'Cardio'}
+                  </span>
                 </div>
-                ${c.notes ? `<div class="mt-2 text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
+                <div>
+                  <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(c.type)}</h4>
+                  <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta || 'Logged session')}</div>
+                </div>
+                ${c.notes ? `<div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
+                <div class="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  <button class="btn-secondary py-1.5 px-3" onclick="openEditCardioModal('${c.id}')">Edit</button>
+                  <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('cardio', '${c.id}')">Delete</button>
+                </div>
               </div>
             `;
           }
@@ -3900,15 +3941,7 @@
             <span class="text-lg">🏋️</span>
           </div>
 
-          ${activeCardioCards ? `<div class="grid grid-cols-2 gap-2">${activeCardioCards}</div>` : ''}
-
-          <div class="stat-tile flex items-center justify-between gap-2 cursor-pointer" onclick="openWeightChartModal()">
-            <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Body Weight Trend</div>
-              <div class="text-sm font-extrabold text-white mt-0.5">${escapeHtml(weightSummaryText)}</div>
-            </div>
-            <span class="badge-chip badge-sky shrink-0">📈 Graph</span>
-          </div>
+          ${cardioAndWeightGridHtml}
         </div>
 
         <!-- Exercise, Cardio & Sauna PRs & History Sparklines Card -->
@@ -4103,7 +4136,7 @@
           <button class="btn-secondary" onclick="closeModal()">Close</button>
         </div>
         <div class="space-y-3">
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="block text-xs font-bold text-slate-300 mb-1">Type</label>
               <select id="editCardioType" class="select-input" onchange="onEditCardioTypeChange()">${typeOpts}</select>
@@ -4116,13 +4149,13 @@
               </select>
             </div>
           </div>
-          <div class="grid ${meta.unitType === 'none' ? 'grid-cols-2' : 'grid-cols-3'} gap-2" id="editCardioGrid">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
+            <input id="editCardioDate" type="date" class="text-input" value="${escapeHtml(c.date)}" />
+          </div>
+          <div class="grid ${meta.unitType === 'none' ? 'grid-cols-1' : 'grid-cols-2'} gap-2.5" id="editCardioGrid">
             <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
-              <input id="editCardioDate" type="date" class="text-input" value="${escapeHtml(c.date)}" />
-            </div>
-            <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1">Duration</label>
+              <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS or mins)</label>
               <input id="editCardioDur" class="text-input" value="${escapeHtml(formatClock(c.durationSec || 0))}" />
             </div>
             <div id="editCardioDistWrap" style="${meta.unitType === 'none' ? 'display:none;' : ''}">
@@ -4148,10 +4181,10 @@
       const input = document.getElementById('editCardioDist');
       if (meta.unitType === 'none') {
         if (wrap) wrap.style.display = 'none';
-        if (grid) { grid.classList.remove('grid-cols-3'); grid.classList.add('grid-cols-2'); }
+        if (grid) { grid.classList.remove('grid-cols-2'); grid.classList.add('grid-cols-1'); }
       } else {
         if (wrap) wrap.style.display = 'block';
-        if (grid) { grid.classList.remove('grid-cols-2'); grid.classList.add('grid-cols-3'); }
+        if (grid) { grid.classList.remove('grid-cols-1'); grid.classList.add('grid-cols-2'); }
         if (label) label.textContent = meta.unitLabel;
         if (input) input.step = meta.step;
       }
