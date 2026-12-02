@@ -514,6 +514,22 @@
       border-color: #10b981;
     }
 
+    /* Prevent iOS Safari native date inputs from overflowing 2-column grid cards */
+    input[type="date"] {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      min-height: 42px;
+      -webkit-appearance: none;
+      appearance: none;
+      text-align: left;
+    }
+
+    .grid > * {
+      min-width: 0;
+    }
+
     /* Calendar Grid */
     .cal-grid {
       display: grid;
@@ -3084,7 +3100,7 @@
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
-            <div>
+            <div class="min-w-0">
               <label class="block text-xs font-bold text-slate-300 mb-1">Weight (lbs)</label>
               <input
                 id="bodyWeightInput"
@@ -3095,7 +3111,7 @@
                 placeholder="${latestWeight ? latestWeight.weight : '225.0'}"
               />
             </div>
-            <div>
+            <div class="min-w-0">
               <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
               <input id="bodyWeightDateInput" type="date" class="text-input" value="${getLocalDateKey()}" />
             </div>
@@ -3557,12 +3573,12 @@
           if (!item || item.sessions === 0) return '';
           const meta = getCardioMeta(key);
           const paceStr = item.amount > 0 ? computePaceLabel(key, item.amount, item.sec) : '';
-          const minsStr = `${Math.round(item.sec / 60)} min`;
+          const timeStr = item.sec > 0 ? formatClock(item.sec) : '';
           const formattedAmt = item.amount > 0
             ? (meta.unitType === 'miles' ? `${item.amount.toFixed(2)} mi` : formatCardioAmount(key, item.amount))
-            : minsStr;
+            : (timeStr || `${item.sessions}x`);
           const subStat = [
-            item.amount > 0 ? minsStr : `${item.sessions}x`,
+            item.amount > 0 ? (timeStr || `${item.sessions}x`) : `${item.sessions}x`,
             paceStr ? `Avg ${paceStr}` : ''
           ].filter(Boolean).join(' • ');
 
@@ -3662,12 +3678,13 @@
 
       unified.sort((a, b) => b.sortTs - a.sortTs);
 
+      const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
       const filtered = state.selectedCalendarDate
         ? unified.filter(u => u.date === state.selectedCalendarDate)
-        : unified;
+        : unified.filter(u => (u.date || '').startsWith(monthPrefix));
 
       const timelineHtml = filtered.length === 0
-        ? `<div class="card text-center text-xs text-slate-400 py-6">No logged sessions for this selection yet.</div>`
+        ? `<div class="card text-center text-xs text-slate-400 py-6">No logged sessions for ${escapeHtml(state.selectedCalendarDate || monthName)} yet.</div>`
         : filtered.map(entry => {
           if (entry.kind === 'lift') {
             const w = entry.item;
@@ -3690,6 +3707,8 @@
               `;
             }).join('');
 
+            const hasNotes = Boolean((w.notes || '').trim());
+
             return `
               <div class="card space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -3700,12 +3719,17 @@
                   <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(w.workoutTitle || w.dayLabel || 'Lifting Session')}</h4>
                   <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta)}</div>
                 </div>
-                ${w.notes ? `<div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(w.notes)}</div>` : ''}
-                <div class="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-800/70">
-                  <button class="btn-secondary py-1.5 px-3" onclick="toggleProgressWorkoutSets('${w.id}')">View Sets</button>
+                <div class="flex items-center justify-end flex-wrap gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  <button id="progSetsBtn_${w.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressWorkoutSets('${w.id}')">View Sets</button>
+                  ${hasNotes ? `<button id="progNotesBtn_lift_${w.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressNotes('lift_${w.id}')">View Notes</button>` : ''}
                   <button class="btn-secondary py-1.5 px-3" onclick="openEditWorkoutModal('${w.id}')">Edit</button>
                   <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('lift', '${w.id}')">Delete</button>
                 </div>
+                ${hasNotes ? `
+                  <div id="progNotes_lift_${w.id}" style="display:none;" class="text-xs text-slate-300 bg-slate-900/75 rounded-xl px-3 py-2 border border-slate-800 leading-relaxed">
+                    ${escapeHtml(w.notes)}
+                  </div>
+                ` : ''}
                 <div id="progSets_${w.id}" style="display:none;" class="bg-slate-900/75 border border-slate-800 rounded-xl px-3 py-1">
                   ${setDetailsHtml || '<div class="text-xs text-slate-400 py-2">No individual sets recorded.</div>'}
                 </div>
@@ -3721,6 +3745,7 @@
               distTxt,
               paceTxt
             ].filter(Boolean).join(' • ');
+            const hasNotes = Boolean((c.notes || '').trim());
 
             return `
               <div class="card space-y-2">
@@ -3734,11 +3759,16 @@
                   <h4 class="text-base font-extrabold text-white leading-snug">${escapeHtml(c.type)}</h4>
                   <div class="text-xs text-slate-400 mt-0.5">${escapeHtml(subMeta || 'Logged session')}</div>
                 </div>
-                ${c.notes ? `<div class="text-xs text-slate-300 bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
-                <div class="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-800/70">
+                <div class="flex items-center justify-end flex-wrap gap-1.5 pt-1.5 border-t border-slate-800/70">
+                  ${hasNotes ? `<button id="progNotesBtn_cardio_${c.id}" class="btn-secondary py-1.5 px-3" onclick="toggleProgressNotes('cardio_${c.id}')">View Notes</button>` : ''}
                   <button class="btn-secondary py-1.5 px-3" onclick="openEditCardioModal('${c.id}')">Edit</button>
                   <button class="btn-danger py-1.5 px-3" onclick="confirmDeleteLog('cardio', '${c.id}')">Delete</button>
                 </div>
+                ${hasNotes ? `
+                  <div id="progNotes_cardio_${c.id}" style="display:none;" class="text-xs text-slate-300 bg-slate-900/75 rounded-xl px-3 py-2 border border-slate-800 leading-relaxed">
+                    ${escapeHtml(c.notes)}
+                  </div>
+                ` : ''}
               </div>
             `;
           }
@@ -3975,7 +4005,7 @@
           ${state.selectedCalendarDate ? `
             <div class="mt-3 text-center">
               <button class="btn-secondary" onclick="toggleCalendarDateFilter(null)">
-                Showing ${escapeHtml(state.selectedCalendarDate)} • Show All
+                Showing ${escapeHtml(state.selectedCalendarDate)} • Show Full Month
               </button>
             </div>
           ` : ''}
@@ -3986,7 +4016,15 @@
           + Log Missed / Past Session (Lifting or Cardio)
         </button>
 
-        <!-- Chronological Timeline -->
+        <!-- Chronological Timeline (Filtered to Selected Month or Day) -->
+        <div class="flex items-center justify-between px-1">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            ${escapeHtml(state.selectedCalendarDate ? formatDisplayDate(state.selectedCalendarDate) : monthName)} Log
+          </span>
+          <span class="text-[11px] font-semibold text-slate-500">
+            ${filtered.length} ${filtered.length === 1 ? 'session' : 'sessions'}
+          </span>
+        </div>
         <div class="space-y-3">
           ${timelineHtml}
         </div>
@@ -3998,7 +4036,19 @@
     function toggleProgressWorkoutSets(workoutId) {
       const box = document.getElementById(`progSets_${workoutId}`);
       if (!box) return;
-      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      const isHidden = box.style.display === 'none';
+      box.style.display = isHidden ? 'block' : 'none';
+      const btn = document.getElementById(`progSetsBtn_${workoutId}`);
+      if (btn) btn.textContent = isHidden ? 'Hide Sets' : 'View Sets';
+    }
+
+    function toggleProgressNotes(key) {
+      const box = document.getElementById(`progNotes_${key}`);
+      if (!box) return;
+      const isHidden = box.style.display === 'none';
+      box.style.display = isHidden ? 'block' : 'none';
+      const btn = document.getElementById(`progNotesBtn_${key}`);
+      if (btn) btn.textContent = isHidden ? 'Hide Notes' : 'View Notes';
     }
 
     function shiftCalendarMonth(delta) {
