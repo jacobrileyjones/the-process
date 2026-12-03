@@ -2619,6 +2619,7 @@
       }).join('');
 
       const dayNumDisplay = PROGRAM_DAYS.findIndex(d => d.id === day.id) + 1;
+      const loggedForWeekDay = findLoggedWorkoutForWeekDay(state.currentWeek, day.id);
 
       main.innerHTML = `
         <div class="day-scroller">${tilesHtml}</div>
@@ -2634,13 +2635,25 @@
         <div class="card">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="badge-chip">W${state.currentWeek} D${dayNumDisplay}</span>
+              <div class="inline-flex items-center rounded-full bg-emerald-500/15 border border-emerald-500/35 overflow-hidden">
+                <button
+                  class="px-2.5 py-1 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-35"
+                  onclick="changeWeekCycle(-1)"
+                  ${state.currentWeek <= 1 ? 'disabled' : ''}
+                  aria-label="Previous week"
+                  title="Previous week"
+                >‹</button>
+                <span class="px-1.5 py-1 text-[11px] font-extrabold text-emerald-300 tracking-wide">W${state.currentWeek} D${dayNumDisplay}</span>
+                <button
+                  class="px-2.5 py-1 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/20"
+                  onclick="changeWeekCycle(1)"
+                  aria-label="Next week"
+                  title="Next week"
+                >›</button>
+              </div>
               ${isPreview ? `<span class="badge-chip badge-amber">Preview • Next Up: ${escapeHtml(nextUpDay.shortLabel)}</span>` : `<span class="badge-chip">Today's Target</span>`}
             </div>
-            <div class="flex items-center gap-1.5">
-              <button class="btn-secondary" onclick="openSwapRoutineModal('${day.id}')">⇄ Swap Routine</button>
-              <button class="btn-secondary" onclick="incrementWeekCycle()" title="Advance week">+Wk</button>
-            </div>
+            <button class="btn-secondary" onclick="openSwapRoutineModal('${day.id}')">⇄ Swap Routine</button>
           </div>
 
           <h2 class="text-xl font-extrabold text-white mt-3 leading-tight">${escapeHtml(session.workoutTitle)}</h2>
@@ -2650,6 +2663,15 @@
             <div class="text-xs font-extrabold text-white mb-1">${escapeHtml(guidance.headline)}</div>
             <div>${escapeHtml(guidance.text)}</div>
           </div>
+
+          ${loggedForWeekDay ? `
+            <div class="mt-2.5 px-3 py-2 rounded-xl bg-slate-900/75 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-300">
+                ✓ Logged in W${state.currentWeek}: <strong class="text-white">${escapeHtml(loggedForWeekDay.workoutTitle)}</strong> (${loggedForWeekDay.totalSets || 0} sets • ${(loggedForWeekDay.totalVolume || 0).toLocaleString()} lbs)
+              </span>
+              <button class="btn-secondary text-[11px] py-1 px-2.5 flex-shrink-0" onclick="openLoggedWorkoutPreviewModal('${loggedForWeekDay.id}')">View</button>
+            </div>
+          ` : ''}
         </div>
 
         ${exercisesHtml}
@@ -2677,78 +2699,54 @@
       renderWorkoutTab();
     }
 
-    function incrementWeekCycle() {
-      state.currentWeek = (Number(state.currentWeek) || 1) + 1;
+    function changeWeekCycle(delta) {
+      const current = Number(state.currentWeek) || 1;
+      const next = Math.max(1, current + delta);
+      if (next === current) return;
+      state.currentWeek = next;
       saveState();
       renderWorkoutTab();
-      showToast(`Advanced to Week ${state.currentWeek}`);
+      showToast(`Viewing Week ${state.currentWeek}`);
     }
 
-    function updateSetValue(dayId, exId, setIdx, field, rawVal) {
-      const session = ensureDaySession(dayId);
-      const sets = session.setsByExId[exId];
-      if (!sets || !sets[setIdx]) return;
-
-      const parsed = rawVal === '' ? '' : Number(rawVal);
-      sets[setIdx][field] = parsed;
-
-      // Cascade edited weight/reps down to remaining unchecked sets for this exercise
-      for (let i = setIdx + 1; i < sets.length; i++) {
-        if (!sets[i].done) {
-          sets[i][field] = parsed;
-          const targetEl = document.getElementById(`setInput_${dayId}_${exId}_${i}_${field}`);
-          if (targetEl) {
-            targetEl.value = parsed === '' ? '' : String(parsed);
-          }
-        }
-      }
-
-      const exObj = session.exercises.find(e => e.id === exId);
-      if (exObj) {
-        const canonLower = getCanonicalExerciseName(exObj.name).toLowerCase();
-        const rawLower = exObj.name.trim().toLowerCase();
-        const refSet = sets[0] || sets[setIdx];
-        const targetObj = {
-          weight: Number(refSet.weight) || 0,
-          reps: Number(refSet.reps) || exObj.defaultReps
-        };
-        if (canonLower) state.swapTargets[canonLower] = targetObj;
-        if (rawLower) state.swapTargets[rawLower] = { ...targetObj };
-      }
-      saveState();
+    function findLoggedWorkoutForWeekDay(weekNum, dayId) {
+      const targetNum = parseInt(String(dayId).replace('d', ''), 10);
+      const targetTag = `W${weekNum} D${targetNum}`;
+      return (state.history || []).find(w => {
+        const parsed = parseWorkoutWeekDay(w);
+        if (parsed && parsed.week === weekNum && parsed.dayNum === targetNum) return true;
+        return (w.dayLabel || '').includes(targetTag) || (w.workoutTitle || '').includes(targetTag);
+      }) || null;
     }
 
-    // Strictly toggles set completion — NEVER starts or resumes the session stopwatch
-    function toggleSetDone(dayId, exId, setIdx) {
-      const session = ensureDaySession(dayId);
-      const sets = session.setsByExId[exId];
-      if (!sets || !sets[setIdx]) return;
-      sets[setIdx].done = !sets[setIdx].done;
-      saveState();
-      renderWorkoutTab();
-    }
-
-    function confirmRemoveSet(dayId, exId, setIdx) {
-      const session = ensureDaySession(dayId);
-      const sets = session.setsByExId[exId] || [];
-      if (sets.length <= 1) {
-        showToast('Keep at least 1 set on the exercise');
-        return;
-      }
-      const targetSet = sets[setIdx];
-      const exObj = session.exercises.find(e => e.id === exId);
-      const exName = exObj ? exObj.name : 'this exercise';
-      const setLabel = targetSet ? `${targetSet.weight || 0} lbs × ${targetSet.reps || 0} reps` : '';
+    function openLoggedWorkoutPreviewModal(workoutId) {
+      const w = (state.history || []).find(item => item.id === workoutId);
+      if (!w) return;
+      const exListHtml = (w.exercises || []).map(ex => {
+        const setsTxt = (ex.sets || []).map(s => `${s.weight}×${s.reps}`).join(', ');
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <div class="font-bold text-white truncate">${escapeHtml(ex.name)}</div>
+              <div class="text-slate-400 mt-0.5">${escapeHtml(setsTxt)}</div>
+            </div>
+            <span class="text-[11px] font-bold text-emerald-400 flex-shrink-0">Effort ${ex.effort || 3}/5</span>
+          </div>
+        `;
+      }).join('');
 
       openModal(`
-        <h3 class="text-base font-extrabold text-white mb-1">Remove Set #${setIdx + 1}?</h3>
-        <p class="text-xs text-slate-300 mb-4">
-          Are you sure you want to delete Set #${setIdx + 1} (${escapeHtml(setLabel)}) from <strong>${escapeHtml(exName)}</strong>?
-        </p>
-        <div class="grid grid-cols-2 gap-2">
-          <button class="btn-secondary w-full py-2.5" onclick="closeModal()">Cancel</button>
-          <button class="btn-danger w-full py-2.5 font-bold" onclick="removeSetFromExercise('${dayId}', '${exId}', ${setIdx})">Remove Set</button>
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <span class="badge-chip">${escapeHtml(w.dayLabel || '')} • ${escapeHtml(formatDisplayDate(w.date, w.timestamp))}</span>
+            <h3 class="text-base font-extrabold text-white mt-1">${escapeHtml(w.workoutTitle || 'Logged Workout')}</h3>
+          </div>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
         </div>
+        <div class="text-xs text-slate-400 mb-3">
+          ${w.totalSets || 0} sets • ${(w.totalVolume || 0).toLocaleString()} lbs${w.durationSec ? ` • ${formatClock(w.durationSec)}` : ''}
+        </div>
+        <div class="space-y-2 max-h-[55vh] overflow-y-auto">${exListHtml}</div>
       `);
     }
 
