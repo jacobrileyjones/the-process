@@ -4964,12 +4964,23 @@
     // 10. COACH CHAD AI TAB (GEMINI 3 FLASH + ANALYZE DATE + SWAP ADDER)
     // =========================================================================
     function buildCoachContextSummary() {
+      const todayKey = getLocalDateKey();
+      const sortedWeights = [...(state.weightLogs || [])].sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+      const latestWt = sortedWeights[0];
+      const prevWt = sortedWeights[1];
+      let weightLine = 'Not logged yet (default baseline ~225 lbs)';
+      if (latestWt) {
+        const diff = prevWt ? Number((latestWt.weight - prevWt.weight).toFixed(1)) : 0;
+        const deltaTxt = prevWt ? ` (${diff > 0 ? '+' : ''}${diff} lbs vs ${prevWt.date})` : '';
+        weightLine = `${Number(latestWt.weight).toFixed(1).replace(/\.0$/, '')} lbs (logged ${latestWt.date}${deltaTxt})`;
+      }
+
       const recentWorkouts = (state.history || []).slice(0, 5).map(w => {
         const exList = (w.exercises || []).map(ex => {
-          const s0 = (ex.sets || [])[0];
-          return `${ex.name} (${(ex.sets || []).length} sets @ ${s0 ? s0.weight + 'lbs x ' + s0.reps : ''}, effort ${ex.effort || 3}/5)`;
+          const setsTxt = (ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(', ');
+          return `${ex.name} [${setsTxt}] (effort ${ex.effort || 3}/5)`;
         }).join('; ');
-        return `• ${w.date} (${w.dayLabel} ${w.workoutTitle}): ${w.totalVolume || 0} lbs total. Lifts: ${exList}${w.notes ? ` | Notes: ${w.notes}` : ''}`;
+        return `• ${w.date} (${w.dayLabel} ${w.workoutTitle}): ${w.totalSets || 0} sets, ${w.totalVolume || 0} lbs${w.durationSec ? ', ' + formatClock(w.durationSec) : ''}. Lifts: ${exList}${w.notes ? ` | Notes: ${w.notes}` : ''}`;
       }).join('\n');
 
       const recentCardio = (state.cardioLogs || []).slice(0, 6).map(c => {
@@ -4978,15 +4989,27 @@
         return `• ${c.date}: ${c.type} (${c.location}) — ${formatClock(c.durationSec)}${amountText ? ', ' + amountText : ''}${pace ? ' (' + pace + ')' : ''}${c.notes ? ' | Notes: ' + c.notes : ''}`;
       }).join('\n');
 
-      const activeDay = getBaseDayById(state.selectedDayId || getNextUpDayId());
-      const activeSess = ensureDaySession(activeDay.id);
-      const todayQueued = (activeSess.exercises || []).map((ex, i) => `${i + 1}. ${ex.name}`).join(', ');
+      const todayLifts = (state.history || []).filter(w => w.date === todayKey);
+      const todayCardio = (state.cardioLogs || []).filter(c => c.date === todayKey);
+      const completedTodaySummary = (todayLifts.length > 0 || todayCardio.length > 0)
+        ? [
+            ...todayLifts.map(w => `Lifting: ${w.dayLabel} ${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs)`),
+            ...todayCardio.map(c => `${c.type}: ${formatClock(c.durationSec)}${c.distance ? ' (' + formatCardioAmount(c.type, c.distance) + ')' : ''}`)
+          ].join(' | ')
+        : 'Nothing logged yet today.';
+
+      const nextDay = getBaseDayById(state.selectedDayId || getNextUpDayId());
+      const nextSess = ensureDaySession(nextDay.id);
+      const nextQueued = (nextSess.exercises || []).map((ex, i) => `${i + 1}. ${ex.name}`).join(', ');
 
       return `
-Athlete Profile: 40yo male, 6'2", ~225 lbs. Goal: Lean muscle, strength progression, conditioning, and joint longevity.
-Current Cycle: Week ${state.currentWeek}, Active/Next Workout: ${activeDay.shortLabel} (${activeDay.title}).
-Exercises Already Queued in Today's Workout (DO NOT suggest duplicates of these when recommending a swap):
-${todayQueued || 'None'}
+Today's Date: ${todayKey}.
+Athlete Profile: 40yo male, 6'2". Current Body Weight: ${weightLine}. Goal: Lean muscle, strength progression, conditioning, and joint longevity.
+Current Cycle: Week ${state.currentWeek}.
+Already Completed Today (${todayKey}): ${completedTodaySummary}
+Next Up in Rotation (Upcoming / Next Session — NOT today if the athlete already trained today): ${nextDay.shortLabel} (${nextDay.title}).
+Exercises Queued in Upcoming Workout (DO NOT suggest duplicates of these when recommending a swap):
+${nextQueued || 'None'}
 
 Recent Lifting Sessions:
 ${recentWorkouts || 'None logged yet.'}
@@ -5119,20 +5142,34 @@ ${recentCardio || 'None logged yet.'}
 
     function analyzeSelectedDate() {
       const dateStr = document.getElementById('coachAnalyzeDateInput')?.value || getLocalDateKey();
+      const todayKey = getLocalDateKey();
+      const isToday = dateStr === todayKey;
       const lifts = (state.history || []).filter(w => w.date === dateStr);
       const cardio = (state.cardioLogs || []).filter(c => c.date === dateStr);
 
-      let summary = `Analyze my training on ${dateStr}. `;
+      let summary = `Analyze my training on ${dateStr}${isToday ? ' (today)' : ''}. `;
       if (lifts.length === 0 && cardio.length === 0) {
         summary += `I didn't log any lifting, cardio, or sauna that day. Give me a quick recovery/momentum check-in.`;
       } else {
         if (lifts.length > 0) {
-          summary += `Lifting: ${lifts.map(w => `${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs)`).join(', ')}. `;
+          const liftDetails = lifts.map(w => {
+            const exBreakdown = (w.exercises || []).map(ex => {
+              const setsStr = (ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(', ');
+              return `${ex.name}: ${setsStr} (effort ${ex.effort || 3}/5)`;
+            }).join('; ');
+            return `${w.dayLabel || ''} ${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs${w.durationSec ? ', ' + formatClock(w.durationSec) : ''}) — ${exBreakdown}${w.notes ? ` [Notes: ${w.notes}]` : ''}`;
+          }).join(' | ');
+          summary += `Lifting: ${liftDetails}. `;
         }
         if (cardio.length > 0) {
-          summary += `Cardio/Sauna: ${cardio.map(c => `${c.type} for ${formatClock(c.durationSec)}${c.distance ? ' (' + formatCardioAmount(c.type, c.distance) + ')' : ''}`).join(', ')}. `;
+          const cardioDetails = cardio.map(c => {
+            const amt = formatCardioAmount(c.type, c.distance);
+            const pace = amt ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
+            return `${c.type} (${c.location || 'Inside'}) for ${formatClock(c.durationSec)}${amt ? ', ' + amt : ''}${pace ? ' @ ' + pace : ''}${c.notes ? ` [Notes: ${c.notes}]` : ''}`;
+          }).join(' | ');
+          summary += `Cardio/Sauna: ${cardioDetails}. `;
         }
-        summary += `How did that day look and what should I focus on next?`;
+        summary += `Give me a detailed coaching breakdown of this session (exercise selection, weights/effort, conditioning/recovery pairing) without treating my next scheduled workout as today.`;
       }
       sendCoachPrompt(summary);
     }
