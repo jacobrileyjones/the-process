@@ -224,6 +224,15 @@
       color: #34d399;
     }
 
+    .day-tile.skipped {
+      border-color: rgba(245, 158, 11, 0.38);
+      background: rgba(245, 158, 11, 0.08);
+    }
+
+    .day-tile.skipped .day-tile-sub {
+      color: #fbbf24;
+    }
+
     .day-tile.active {
       border-color: #10b981;
       background: linear-gradient(180deg, rgba(16, 185, 129, 0.2), rgba(16, 185, 129, 0.08));
@@ -395,13 +404,22 @@
       height: 40px;
       border-radius: 10px;
       background: rgba(15, 23, 42, 0.8);
-      border: 1px solid var(--border-subtle);
+      border: 1px dashed rgba(148, 163, 184, 0.34);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 13px;
       font-weight: 700;
       color: #cbd5e1;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .set-num.warmup {
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      color: #fbbf24;
+      font-weight: 800;
     }
 
     .num-input {
@@ -1217,7 +1235,8 @@
       activeTab: 'workout',
       currentWeek: 2,
       selectedDayId: 'd1',
-      activeSession: {}, // { [dayId]: { workoutTitle, exercises, setsByExId, effortByExId, notes } }
+      skippedDays: [],   // ['w2_d4', ...]
+      activeSession: {}, // { [dayId]: { workoutTitle, exercises, setsByExId, effortByExId, supersetExIds, notes } }
       swapTargets: {},   // { [exerciseNameLower]: { weight, reps } }
       customSwaps: {},   // { [exerciseId]: [ 'Custom Alt 1', ... ] }
       history: [],       // Lifting workout logs
@@ -1431,6 +1450,7 @@
         ];
       }
       if (!state.activeSession || typeof state.activeSession !== 'object') state.activeSession = {};
+      if (!Array.isArray(state.skippedDays)) state.skippedDays = [];
       if (!state.swapTargets || typeof state.swapTargets !== 'object') state.swapTargets = {};
       if (!state.customSwaps || typeof state.customSwaps !== 'object') state.customSwaps = {};
       if (!state.exerciseAliases || typeof state.exerciseAliases !== 'object') state.exerciseAliases = {};
@@ -1457,6 +1477,7 @@
         let computedVol = 0;
         exercises.forEach(ex => {
           (ex.sets || []).forEach(s => {
+            if (s.isWarmup) return;
             computedSets += 1;
             computedVol += (Number(s.weight) || 0) * (Number(s.reps) || 0);
           });
@@ -1662,7 +1683,6 @@
           const remoteCount = (remote.history?.length || 0) + (remote.cardioLogs?.length || 0) + (remote.weightLogs?.length || 0);
           const preserveApiKey = state.geminiApiKey;
 
-          // Prevent empty cloud row from wiping real local logs
           if (remoteCount === 0 && localCount > 0) {
             await pushStateToCloud(true);
           } else if (!silent || (remote.lastUpdatedAt || 0) >= (state.lastUpdatedAt || 0) || localCount === 0) {
@@ -1919,9 +1939,10 @@
           const idMatches = exerciseId && ex.id === exerciseId;
 
           if ((nameMatches || idMatches) && Array.isArray(ex.sets) && ex.sets.length > 0) {
-            const validSets = ex.sets.filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0);
-            if (validSets.length > 0) {
-              const refSet = validSets[0];
+            const validSets = ex.sets.filter(s => !s.isWarmup && ((Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0));
+            const refList = validSets.length > 0 ? validSets : ex.sets.filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0);
+            if (refList.length > 0) {
+              const refSet = refList[0];
               return {
                 weight: Number(refSet.weight) || 0,
                 reps: Number(refSet.reps) || fallbackReps
@@ -1951,7 +1972,8 @@
           setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
             weight: hydrated.weight,
             reps: hydrated.reps,
-            done: false
+            done: false,
+            isWarmup: false
           }));
           effortByExId[ex.id] = 3;
         });
@@ -1960,6 +1982,7 @@
           exercises,
           setsByExId,
           effortByExId,
+          supersetExIds: [],
           notes: ''
         };
       } else {
@@ -1975,6 +1998,9 @@
         if (!Array.isArray(sess.exercises) || sess.exercises.length === 0) {
           sess.exercises = baseDay.exercises.map(ex => ({ ...ex }));
         }
+        if (!Array.isArray(sess.supersetExIds)) sess.supersetExIds = [];
+        const validExIds = new Set(sess.exercises.map(e => e.id));
+        sess.supersetExIds = sess.supersetExIds.filter(id => validExIds.has(id)).slice(0, 2);
         if (!sess.setsByExId || typeof sess.setsByExId !== 'object') sess.setsByExId = {};
         if (!sess.effortByExId || typeof sess.effortByExId !== 'object') sess.effortByExId = {};
         sess.exercises.forEach(ex => {
@@ -1983,7 +2009,8 @@
             sess.setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
               weight: hydrated.weight,
               reps: hydrated.reps,
-              done: false
+              done: false,
+              isWarmup: false
             }));
           }
           if (!sess.effortByExId[ex.id]) sess.effortByExId[ex.id] = 3;
@@ -2126,6 +2153,7 @@
         matchingExs.forEach(ex => {
           sessionEffort = Number(ex.effort) || sessionEffort;
           (ex.sets || []).forEach(s => {
+            if (s.isWarmup) return;
             const wt = Number(s.weight) || 0;
             const rp = Number(s.reps) || 0;
             if (wt <= 0 && rp <= 0) return;
@@ -2392,7 +2420,7 @@
       const w = (state.history || []).find(item => item.id === workoutId);
       if (!w) return;
       const exHtml = (w.exercises || []).map(ex => {
-        const setsList = (ex.sets || []).map((s, idx) => `Set ${idx + 1}: ${s.weight} lbs × ${s.reps}`).join(' • ');
+        const setsList = (ex.sets || []).map((s, idx) => `${s.isWarmup ? 'Warm-up' : `Set ${idx + 1}`}: ${s.weight} lbs × ${s.reps}`).join(' • ');
         return `
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
             <div class="flex items-center justify-between gap-2">
@@ -2413,18 +2441,26 @@
           <button class="btn-secondary" onclick="closeModal()">Close</button>
         </div>
         <div class="text-xs text-slate-400 mb-3">
-          ${escapeHtml(formatDisplayDate(w.date, w.timestamp))} • ${w.totalSets || 0} sets • ${(w.totalVolume || 0).toLocaleString()} lbs${w.durationSec ? ` • ${formatClock(w.durationSec)}` : ''}
+          ${escapeHtml(formatDisplayDate(w.date, w.timestamp))} • ${w.totalSets || 0} sets • ${(w.totalVolume || 0).toLocaleString()} lbs
         </div>
-        <div class="space-y-2 max-h-64 overflow-y-auto mb-3">${exHtml}</div>
-        ${w.notes ? `<div class="text-xs text-slate-300 bg-slate-900/70 p-2.5 rounded-xl border border-slate-800 mb-3">${escapeHtml(w.notes)}</div>` : ''}
-        <button class="btn-secondary w-full py-2.5" onclick="openEditWorkoutModal('${w.id}')">Edit Logged Workout</button>
+        <div class="space-y-2 max-h-72 overflow-y-auto">${exHtml}</div>
       `);
+    }
+
+    function isDaySkippedInWeek(weekNum, dayId) {
+      if (!Array.isArray(state.skippedDays)) return false;
+      const key = `w${weekNum}_${dayId}`;
+      return state.skippedDays.includes(key);
     }
 
     function isDayCompletedInCurrentWeek(dayId) {
       const targetNum = parseInt(String(dayId).replace('d', ''), 10);
       const targetTag = `W${state.currentWeek} D${targetNum}`;
       const historyList = state.history || [];
+
+      if (isDaySkippedInWeek(state.currentWeek, dayId)) {
+        return true;
+      }
 
       if (historyList.some(w => {
         const parsed = parseWorkoutWeekDay(w);
@@ -2434,8 +2470,6 @@
         return true;
       }
 
-      // Recognize workouts from earlier in the active training cycle that lacked a W# tag
-      // or were logged right before state.currentWeek was incremented
       const currentWeekLogged = historyList
         .map(w => ({ w, parsed: parseWorkoutWeekDay(w) }))
         .filter(item => item.parsed && item.parsed.week === state.currentWeek);
@@ -2549,77 +2583,90 @@
 
       const tilesHtml = PROGRAM_DAYS.map((d, idx) => {
         const isSelected = d.id === day.id;
-        const isDone = isDayCompletedInCurrentWeek(d.id);
+        const isSkipped = isDaySkippedInWeek(state.currentWeek, d.id);
+        const isDone = !isSkipped && isDayCompletedInCurrentWeek(d.id);
+        const prefixIcon = isSkipped ? '⏭ ' : (isDone ? '✓ ' : '');
         return `
-          <div class="day-tile ${isSelected ? 'active' : ''} ${isDone ? 'completed' : ''}" onclick="selectWorkoutDay('${d.id}')">
-            <div class="day-tile-sub">${isDone ? '✓ ' : ''}W${state.currentWeek} D${idx + 1}</div>
+          <div class="day-tile ${isSelected ? 'active' : ''} ${isSkipped ? 'skipped' : (isDone ? 'completed' : '')}" onclick="selectWorkoutDay('${d.id}')">
+            <div class="day-tile-sub">${prefixIcon}W${state.currentWeek} D${idx + 1}</div>
             <div class="day-tile-name">${escapeHtml(d.shortLabel)}</div>
           </div>
         `;
       }).join('');
 
-      let bannerActionHtml = '';
       let bannerSubtext = 'Tap Start Workout to begin tracking session duration';
+      let bannerActionHtml = `
+        <button class="btn-primary flex-shrink-0" onclick="startOrResumeWorkoutTimer()">▶ Start Workout</button>
+      `;
       if (state.stopwatchRunning) {
-        bannerSubtext = `Active Session • <span id="sessionBannerTimer" class="font-bold text-emerald-300">${formatClock(elapsed)}</span>`;
+        bannerSubtext = `Elapsed: <span id="sessionBannerTimer" class="font-extrabold text-white">${formatClock(elapsed)}</span>`;
         bannerActionHtml = `
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-shrink-0">
             <button class="btn-secondary" onclick="pauseWorkoutTimer()">⏸ Pause</button>
           </div>
         `;
       } else if (elapsed > 0) {
-        bannerSubtext = `Paused at <span id="sessionBannerTimer" class="font-bold text-amber-300">${formatClock(elapsed)}</span>`;
+        bannerSubtext = `Paused at <span id="sessionBannerTimer" class="font-extrabold text-amber-300">${formatClock(elapsed)}</span>`;
         bannerActionHtml = `
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-shrink-0">
             <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">▶ Resume</button>
             <button class="btn-secondary" onclick="resetWorkoutTimer()">Reset</button>
           </div>
         `;
-      } else {
-        bannerActionHtml = `
-          <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">▶ Start Workout</button>
-        `;
       }
+
+      const supersetIds = Array.isArray(session.supersetExIds) ? session.supersetExIds : [];
 
       const exercisesHtml = session.exercises.map((ex, exIdx) => {
         const sets = session.setsByExId[ex.id] || [];
         const effort = Number(session.effortByExId[ex.id]) || 3;
         const isCoreDayExercise = day.exercises.some(b => b.id === ex.id || b.name === ex.name);
         const isSwapped = !isCoreDayExercise;
+        const isSuperset = supersetIds.includes(ex.id);
+        const partnerId = isSuperset ? supersetIds.find(id => id !== ex.id) : null;
+        const partnerEx = partnerId ? session.exercises.find(item => item.id === partnerId) : null;
 
-        const setsRowsHtml = sets.map((s, sIdx) => `
-          <div class="set-row">
-            <div class="set-num">${sIdx + 1}</div>
-            <input
-              id="setInput_${day.id}_${ex.id}_${sIdx}_weight"
-              type="number"
-              inputmode="decimal"
-              class="num-input"
-              value="${escapeHtml(s.weight)}"
-              oninput="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
-              onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
-            />
-            <input
-              id="setInput_${day.id}_${ex.id}_${sIdx}_reps"
-              type="number"
-              inputmode="numeric"
-              class="num-input"
-              value="${escapeHtml(s.reps)}"
-              oninput="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'reps', this.value)"
-              onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'reps', this.value)"
-            />
-            <button
-              class="check-btn ${s.done ? 'done' : ''}"
-              onclick="toggleSetDone('${day.id}', '${ex.id}', ${sIdx})"
-              aria-label="Mark set complete"
-            >✓</button>
-            <button
-              class="del-set-btn"
-              onclick="confirmRemoveSet('${day.id}', '${ex.id}', ${sIdx})"
-              aria-label="Delete set"
-            >✕</button>
-          </div>
-        `).join('');
+        const setsRowsHtml = sets.map((s, sIdx) => {
+          const isWarmup = Boolean(s.isWarmup);
+          return `
+            <div class="set-row">
+              <button
+                type="button"
+                class="set-num ${isWarmup ? 'warmup' : ''}"
+                onclick="confirmToggleWarmupSet('${day.id}', '${ex.id}', ${sIdx})"
+                title="${isWarmup ? 'Warm-up set (tap to restore working set)' : 'Tap to mark as Warm-Up set'}"
+              >${isWarmup ? 'W' : (sIdx + 1)}</button>
+              <input
+                id="setInput_${day.id}_${ex.id}_${sIdx}_weight"
+                type="number"
+                inputmode="decimal"
+                class="num-input"
+                value="${escapeHtml(s.weight)}"
+                oninput="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
+                onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'weight', this.value)"
+              />
+              <input
+                id="setInput_${day.id}_${ex.id}_${sIdx}_reps"
+                type="number"
+                inputmode="numeric"
+                class="num-input"
+                value="${escapeHtml(s.reps)}"
+                oninput="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'reps', this.value)"
+                onchange="updateSetValue('${day.id}', '${ex.id}', ${sIdx}, 'reps', this.value)"
+              />
+              <button
+                class="check-btn ${s.done ? 'done' : ''}"
+                onclick="toggleSetDone('${day.id}', '${ex.id}', ${sIdx})"
+                aria-label="Mark set complete"
+              >✓</button>
+              <button
+                class="del-set-btn"
+                onclick="confirmRemoveSet('${day.id}', '${ex.id}', ${sIdx})"
+                aria-label="Delete set"
+              >✕</button>
+            </div>
+          `;
+        }).join('');
 
         const effortPillsHtml = [1, 2, 3, 4, 5].map(num => `
           <button
@@ -2629,10 +2676,10 @@
         `).join('');
 
         return `
-          <div class="card">
+          <div class="card ${isSuperset ? '!border-sky-500/45' : ''}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <h3 class="text-base font-extrabold text-white leading-snug">${escapeHtml(ex.name)}</h3>
                   <button
                     class="w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center justify-center flex-shrink-0"
@@ -2649,10 +2696,34 @@
                   ${escapeHtml(ex.muscle || '')}
                   ${isSwapped ? `<span class="ml-1.5 text-amber-400 font-semibold">• Swapped for today</span>` : ''}
                 </div>
+                ${isSuperset ? `
+                  <div class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[11px] font-bold text-sky-300">
+                    ⚡ Superset${partnerEx ? ` • Paired with ${escapeHtml(partnerEx.name)}` : ' (Select 1 more lift)'}
+                  </div>
+                ` : ''}
               </div>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <button class="btn-secondary" onclick="openSwapExerciseModal('${day.id}', ${exIdx})">⇄ Swap</button>
-                ${session.exercises.length > 1 ? `<button class="btn-danger px-2.5 py-2 text-[11px]" onclick="confirmRemoveExercise('${day.id}', ${exIdx})" aria-label="Remove exercise">Remove</button>` : ''}
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <button
+                  class="btn-secondary px-2 py-1.5 text-[11px] ${isSuperset ? '!bg-sky-500/20 !border-sky-400 !text-sky-200' : ''}"
+                  onclick="toggleSupersetExercise('${day.id}', '${ex.id}')"
+                  title="Pair up to 2 exercises as a superset"
+                >SS</button>
+                <button
+                  class="btn-secondary px-2 py-1.5 text-[11px] disabled:opacity-30"
+                  onclick="moveExerciseInSession('${day.id}', ${exIdx}, -1)"
+                  ${exIdx === 0 ? 'disabled' : ''}
+                  aria-label="Move exercise up"
+                  title="Move up"
+                >↑</button>
+                <button
+                  class="btn-secondary px-2 py-1.5 text-[11px] disabled:opacity-30"
+                  onclick="moveExerciseInSession('${day.id}', ${exIdx}, 1)"
+                  ${exIdx === session.exercises.length - 1 ? 'disabled' : ''}
+                  aria-label="Move exercise down"
+                  title="Move down"
+                >↓</button>
+                <button class="btn-secondary px-2 py-1.5 text-[11px]" onclick="openSwapExerciseModal('${day.id}', ${exIdx})">⇄ Swap</button>
+                ${session.exercises.length > 1 ? `<button class="btn-danger px-2 py-1.5 text-[11px]" onclick="confirmRemoveExercise('${day.id}', ${exIdx})" aria-label="Remove exercise">✕</button>` : ''}
               </div>
             </div>
 
@@ -2680,6 +2751,7 @@
 
       const dayNumDisplay = PROGRAM_DAYS.findIndex(d => d.id === day.id) + 1;
       const loggedForWeekDay = findLoggedWorkoutForWeekDay(state.currentWeek, day.id);
+      const isCurrentDaySkipped = isDaySkippedInWeek(state.currentWeek, day.id);
       const isGuidanceOpen = Boolean(state.workoutGuidanceOpen);
 
       main.innerHTML = `
@@ -2712,7 +2784,9 @@
                   title="Next week"
                 >›</button>
               </div>
-              ${isPreview ? `<span class="badge-chip badge-amber">Preview • Next Up: ${escapeHtml(nextUpDay.shortLabel)}</span>` : `<span class="badge-chip">Today's Target</span>`}
+              ${isCurrentDaySkipped
+                ? `<span class="badge-chip badge-amber">⏭ Skipped in Week ${state.currentWeek}</span>`
+                : (isPreview ? `<span class="badge-chip badge-amber">Preview • Next Up: ${escapeHtml(nextUpDay.shortLabel)}</span>` : `<span class="badge-chip">Today's Target</span>`)}
             </div>
             <button class="btn-secondary" onclick="openSwapRoutineModal('${day.id}')">⇄ Swap Routine</button>
           </div>
@@ -2789,23 +2863,25 @@
       const parsed = rawVal === '' ? 0 : (parseFloat(rawVal) || 0);
       sets[setIdx][field] = parsed;
 
-      // Cascade edited weight or reps down to all remaining unchecked sets on this exercise
-      for (let i = setIdx + 1; i < sets.length; i++) {
-        if (!sets[i].done) {
-          sets[i][field] = parsed;
-          const downInput = document.getElementById(`setInput_${dayId}_${exId}_${i}_${field}`);
-          if (downInput) downInput.value = parsed;
+      // Warm-up sets never cascade lighter weights/reps down to working sets
+      if (!sets[setIdx].isWarmup) {
+        for (let i = setIdx + 1; i < sets.length; i++) {
+          if (!sets[i].done && !sets[i].isWarmup) {
+            sets[i][field] = parsed;
+            const downInput = document.getElementById(`setInput_${dayId}_${exId}_${i}_${field}`);
+            if (downInput) downInput.value = parsed;
+          }
         }
-      }
 
-      const exObj = (session.exercises || []).find(item => item.id === exId);
-      if (exObj && exObj.name) {
-        const canonLower = getCanonicalExerciseName(exObj.name).toLowerCase();
-        const prevTarget = state.swapTargets[canonLower] || { weight: sets[setIdx].weight, reps: sets[setIdx].reps };
-        state.swapTargets[canonLower] = {
-          weight: field === 'weight' ? parsed : (Number(sets[setIdx].weight) || prevTarget.weight),
-          reps: field === 'reps' ? parsed : (Number(sets[setIdx].reps) || prevTarget.reps)
-        };
+        const exObj = (session.exercises || []).find(item => item.id === exId);
+        if (exObj && exObj.name) {
+          const canonLower = getCanonicalExerciseName(exObj.name).toLowerCase();
+          const prevTarget = state.swapTargets[canonLower] || { weight: sets[setIdx].weight, reps: sets[setIdx].reps };
+          state.swapTargets[canonLower] = {
+            weight: field === 'weight' ? parsed : (Number(sets[setIdx].weight) || prevTarget.weight),
+            reps: field === 'reps' ? parsed : (Number(sets[setIdx].reps) || prevTarget.reps)
+          };
+        }
       }
 
       saveState();
@@ -2818,7 +2894,7 @@
 
       sets[setIdx].done = !sets[setIdx].done;
 
-      if (sets[setIdx].done) {
+      if (sets[setIdx].done && !sets[setIdx].isWarmup) {
         const exObj = (session.exercises || []).find(item => item.id === exId);
         if (exObj && exObj.name) {
           const canonLower = getCanonicalExerciseName(exObj.name).toLowerCase();
@@ -2827,6 +2903,100 @@
             reps: Number(sets[setIdx].reps) || 10
           };
         }
+      }
+
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function confirmToggleWarmupSet(dayId, exId, setIdx) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId];
+      if (!sets || !sets[setIdx]) return;
+      const isCurrentlyWarmup = Boolean(sets[setIdx].isWarmup);
+
+      if (isCurrentlyWarmup) {
+        openModal(`
+          <h3 class="text-base font-extrabold text-white mb-1">Restore Working Set #${setIdx + 1}?</h3>
+          <p class="text-xs text-slate-300 mb-4">
+            Convert Set #${setIdx + 1} (${escapeHtml(sets[setIdx].weight)} lbs × ${escapeHtml(sets[setIdx].reps)} reps) back to a normal working set?
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary w-full py-2.5" onclick="closeModal()">Cancel</button>
+            <button class="btn-primary w-full py-2.5" onclick="toggleWarmupSetConfirmed('${dayId}', '${exId}', ${setIdx})">Restore Set</button>
+          </div>
+        `);
+      } else {
+        openModal(`
+          <h3 class="text-base font-extrabold text-white mb-1">Mark Set #${setIdx + 1} as Warm-Up?</h3>
+          <p class="text-xs text-slate-300 mb-4">
+            Warm-up sets (<strong>W</strong>) apply to today only, will not cascade lighter weights to working sets below, and won't affect PRs.
+          </p>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary w-full py-2.5" onclick="closeModal()">Cancel</button>
+            <button class="btn-primary w-full py-2.5" onclick="toggleWarmupSetConfirmed('${dayId}', '${exId}', ${setIdx})">Mark Warm-Up</button>
+          </div>
+        `);
+      }
+    }
+
+    function toggleWarmupSetConfirmed(dayId, exId, setIdx) {
+      const session = ensureDaySession(dayId);
+      const sets = session.setsByExId[exId];
+      if (!sets || !sets[setIdx]) {
+        closeModal();
+        return;
+      }
+      sets[setIdx].isWarmup = !sets[setIdx].isWarmup;
+      closeModal();
+      saveState();
+      renderWorkoutTab();
+      showToast(sets[setIdx].isWarmup ? `Set #${setIdx + 1} marked Warm-Up (today only)` : `Set #${setIdx + 1} restored to working set`);
+    }
+
+    function moveExerciseInSession(dayId, exIdx, delta) {
+      const session = ensureDaySession(dayId);
+      const targetIdx = exIdx + delta;
+      if (targetIdx < 0 || targetIdx >= session.exercises.length) return;
+      const moved = session.exercises.splice(exIdx, 1)[0];
+      session.exercises.splice(targetIdx, 0, moved);
+      saveState();
+      renderWorkoutTab();
+    }
+
+    function toggleSupersetExercise(dayId, exId) {
+      const session = ensureDaySession(dayId);
+      if (!Array.isArray(session.supersetExIds)) session.supersetExIds = [];
+
+      const existingPos = session.supersetExIds.indexOf(exId);
+      if (existingPos !== -1) {
+        session.supersetExIds.splice(existingPos, 1);
+        saveState();
+        renderWorkoutTab();
+        showToast('Removed from superset');
+        return;
+      }
+
+      if (session.supersetExIds.length >= 2) {
+        showToast('Max 2 exercises per superset');
+        return;
+      }
+
+      session.supersetExIds.push(exId);
+
+      // When pairing the 2nd exercise, automatically group it right below the 1st superset exercise
+      if (session.supersetExIds.length === 2) {
+        const firstId = session.supersetExIds[0];
+        const firstIdx = session.exercises.findIndex(e => e.id === firstId);
+        const secondIdx = session.exercises.findIndex(e => e.id === exId);
+        if (firstIdx !== -1 && secondIdx !== -1 && secondIdx !== firstIdx + 1) {
+          const [secondEx] = session.exercises.splice(secondIdx, 1);
+          const updatedFirstIdx = session.exercises.findIndex(e => e.id === firstId);
+          session.exercises.splice(updatedFirstIdx + 1, 0, secondEx);
+        }
+        showToast('⚡ Superset paired & grouped together');
+      } else {
+        showToast('⚡ Tap SS on 1 more exercise to pair');
       }
 
       saveState();
@@ -2898,6 +3068,9 @@
       if (removed) {
         delete session.setsByExId[removed.id];
         delete session.effortByExId[removed.id];
+        if (Array.isArray(session.supersetExIds)) {
+          session.supersetExIds = session.supersetExIds.filter(id => id !== removed.id);
+        }
       }
       closeModal();
       saveState();
@@ -2908,8 +3081,8 @@
     function addSetToExercise(dayId, exId) {
       const session = ensureDaySession(dayId);
       const sets = session.setsByExId[exId] || [];
-      const last = sets[sets.length - 1] || { weight: 25, reps: 10 };
-      sets.push({ weight: last.weight, reps: last.reps, done: false });
+      const last = sets[sets.length - 1] || { weight: 25, reps: 10, isWarmup: false };
+      sets.push({ weight: last.weight, reps: last.reps, done: false, isWarmup: false });
       session.setsByExId[exId] = sets;
       saveState();
       renderWorkoutTab();
@@ -3002,7 +3175,6 @@
       const cleanName = (newName || '').trim();
       if (!cleanName || !currentEx) return;
 
-      // Check if an identical or closely matching lift is already queued in today's session
       if (!skipDuplicateCheck) {
         const duplicateInToday = session.exercises.find((other, idx) => idx !== exIdx && areExerciseNamesSimilar(other.name, cleanName));
         if (duplicateInToday) {
@@ -3024,7 +3196,6 @@
         }
       }
 
-      // Check if this custom name matches an existing exercise in the saved bank/history so PRs combine cleanly
       const bankMatch = findCanonicalBankMatch(cleanName);
       if (bankMatch && bankMatch.toLowerCase() !== cleanName.toLowerCase()) {
         state.exerciseAliases[cleanName.toLowerCase()] = bankMatch;
@@ -3058,9 +3229,14 @@
       session.setsByExId[newId] = Array.from({ length: count }, () => ({
         weight: hydrated.weight,
         reps: hydrated.reps,
-        done: false
+        done: false,
+        isWarmup: false
       }));
       session.effortByExId[newId] = session.effortByExId[oldId] || 3;
+
+      if (Array.isArray(session.supersetExIds)) {
+        session.supersetExIds = session.supersetExIds.map(id => id === oldId ? newId : id);
+      }
 
       closeModal();
       saveState();
@@ -3107,6 +3283,10 @@
     }
 
     function openSwapRoutineModal(dayId) {
+      const day = getBaseDayById(dayId);
+      const dayNum = PROGRAM_DAYS.findIndex(d => d.id === dayId) + 1;
+      const isSkipped = isDaySkippedInWeek(state.currentWeek, dayId);
+
       const optionsHtml = PROGRAM_DAYS.map(d => `
         <button
           class="w-full text-left p-3 rounded-xl border ${d.id === dayId ? 'border-emerald-500 bg-emerald-500/15 text-emerald-200' : 'border-slate-700/80 bg-slate-900/80 text-slate-200'} flex items-center justify-between"
@@ -3122,11 +3302,22 @@
 
       openModal(`
         <div class="flex items-center justify-between mb-2">
-          <h3 class="text-base font-extrabold text-white">Swap Routine for Today</h3>
+          <h3 class="text-base font-extrabold text-white">Swap or Skip Routine</h3>
           <button class="btn-secondary" onclick="closeModal()">Close</button>
         </div>
-        <p class="text-xs text-slate-400 mb-3">Load any split template into today's session without breaking your weekly rotation.</p>
+        <p class="text-xs text-slate-400 mb-3">Load any split template into today's session or skip this day for Week ${state.currentWeek}.</p>
         <div class="space-y-2">${optionsHtml}</div>
+        <div class="mt-3 pt-3 border-t border-slate-800">
+          ${isSkipped ? `
+            <button class="btn-secondary w-full py-2.5 font-bold text-emerald-300 border-emerald-500/35" onclick="toggleSkipWorkoutDay('${dayId}', false)">
+              ↩ Undo Skip for W${state.currentWeek} D${dayNum} (${escapeHtml(day.shortLabel)})
+            </button>
+          ` : `
+            <button class="btn-secondary w-full py-2.5 font-bold text-amber-300 border-amber-500/35" onclick="confirmSkipWorkoutDay('${dayId}')">
+              ⏭ Skip W${state.currentWeek} D${dayNum} (${escapeHtml(day.shortLabel)}) This Week
+            </button>
+          `}
+        </div>
       `);
     }
 
@@ -3140,7 +3331,8 @@
         setsByExId[ex.id] = Array.from({ length: ex.setsCount || 3 }, () => ({
           weight: hydrated.weight,
           reps: hydrated.reps,
-          done: false
+          done: false,
+          isWarmup: false
         }));
         effortByExId[ex.id] = 3;
       });
@@ -3149,23 +3341,75 @@
         exercises,
         setsByExId,
         effortByExId,
+        supersetExIds: [],
         notes: ''
       };
       closeModal();
       saveState();
       renderWorkoutTab();
-      showToast(`Loaded ${sourceDay.shortLabel} routine`);
+      showToast(`Loaded ${sourceDay.shortLabel} into today's slot`);
+    }
+
+    function confirmSkipWorkoutDay(dayId) {
+      const day = getBaseDayById(dayId);
+      const dayNum = PROGRAM_DAYS.findIndex(d => d.id === dayId) + 1;
+      openModal(`
+        <h3 class="text-base font-extrabold text-white mb-1">Skip W${state.currentWeek} D${dayNum} (${escapeHtml(day.shortLabel)})?</h3>
+        <p class="text-xs text-slate-300 mb-4">
+          This marks <strong>W${state.currentWeek} D${dayNum}</strong> as intentionally skipped for this week without adding fake volume or affecting PRs. You can undo this anytime.
+        </p>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full py-2.5" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary w-full py-2.5" onclick="toggleSkipWorkoutDay('${dayId}', true)">Skip Day</button>
+        </div>
+      `);
+    }
+
+    function toggleSkipWorkoutDay(dayId, shouldSkip) {
+      if (!Array.isArray(state.skippedDays)) state.skippedDays = [];
+      const key = `w${state.currentWeek}_${dayId}`;
+      const day = getBaseDayById(dayId);
+      const dayNum = PROGRAM_DAYS.findIndex(d => d.id === dayId) + 1;
+
+      if (shouldSkip) {
+        if (!state.skippedDays.includes(key)) state.skippedDays.push(key);
+        const allResolved = PROGRAM_DAYS.every(d => isDayCompletedInCurrentWeek(d.id));
+        if (allResolved) {
+          state.currentWeek = (Number(state.currentWeek) || 1) + 1;
+          state.selectedDayId = 'd1';
+          closeModal();
+          saveState();
+          renderWorkoutTab();
+          showToast(`Skipped W${state.currentWeek - 1} D${dayNum} • Advanced to Week ${state.currentWeek}!`);
+          return;
+        }
+        state.selectedDayId = getNextUpDayId();
+        closeModal();
+        saveState();
+        renderWorkoutTab();
+        showToast(`Skipped W${state.currentWeek} D${dayNum} (${day.shortLabel})`);
+      } else {
+        state.skippedDays = state.skippedDays.filter(item => item !== key);
+        state.selectedDayId = dayId;
+        closeModal();
+        saveState();
+        renderWorkoutTab();
+        showToast(`Restored W${state.currentWeek} D${dayNum} (${day.shortLabel})`);
+      }
     }
 
     function completeWorkoutSession(dayId) {
-      const day = getBaseDayById(dayId);
       const session = ensureDaySession(dayId);
       const dayNum = PROGRAM_DAYS.findIndex(d => d.id === dayId) + 1;
-      const elapsedSec = getElapsedSessionSeconds();
+      const now = new Date();
+      const dateKey = getLocalDateKey(now);
+      const timestamp = now.getTime();
+      const durationSec = getElapsedSessionSeconds();
 
-      const loggedExercises = [];
       let totalSets = 0;
       let totalVolume = 0;
+      const loggedExercises = [];
+      const supersetIds = Array.isArray(session.supersetExIds) ? session.supersetExIds : [];
 
       session.exercises.forEach(ex => {
         const sets = session.setsByExId[ex.id] || [];
@@ -3175,19 +3419,23 @@
           .filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0)
           .map(s => ({
             weight: Number(s.weight) || 0,
-            reps: Number(s.reps) || 0
+            reps: Number(s.reps) || 0,
+            isWarmup: Boolean(s.isWarmup)
           }));
 
         if (cleanSets.length > 0) {
           cleanSets.forEach(cs => {
-            totalSets += 1;
-            totalVolume += cs.weight * cs.reps;
+            if (!cs.isWarmup) {
+              totalSets += 1;
+              totalVolume += cs.weight * cs.reps;
+            }
           });
           loggedExercises.push({
             id: ex.id,
             name: ex.name,
             muscle: ex.muscle || '',
             effort: Number(session.effortByExId[ex.id]) || 3,
+            isSuperset: supersetIds.includes(ex.id),
             sets: cleanSets
           });
         }
@@ -3198,7 +3446,7 @@
         return;
       }
 
-      // Check for new all-time exercise PRs before saving
+      // Check for new all-time exercise PRs before saving (working sets only)
       const newPrNames = [];
       loggedExercises.forEach(ex => {
         const prevStats = getExercisePrStats(ex.name);
@@ -3209,6 +3457,7 @@
 
         let hitPr = false;
         ex.sets.forEach(s => {
+          if (s.isWarmup) return;
           const wt = Number(s.weight) || 0;
           const rp = Number(s.reps) || 0;
           const est = calculateEpley1RM(wt, rp);
@@ -3218,36 +3467,40 @@
         if (hitPr) newPrNames.push(getCanonicalExerciseName(ex.name));
       });
 
-      const nowTs = Date.now();
-      const todayKey = getLocalDateKey(new Date(nowTs));
-      const workoutEntry = {
-        id: `wk_${nowTs}`,
-        date: todayKey,
-        timestamp: nowTs,
-        dayId: day.id,
+      const entry = {
+        id: `wk_${timestamp}`,
+        date: dateKey,
+        timestamp,
+        weekNum: state.currentWeek,
+        dayId,
         dayLabel: `W${state.currentWeek} D${dayNum}`,
         workoutTitle: session.workoutTitle,
-        durationSec: elapsedSec,
+        durationSec,
         totalSets,
         totalVolume: Math.round(totalVolume),
         notes: (session.notes || '').trim(),
         exercises: loggedExercises
       };
 
-      state.history.unshift(workoutEntry);
+      state.history.unshift(entry);
 
-      // Reset this day's session back to core program exercises for next cycle
+      // Clear any skip flag if user ended up completing this day
+      if (Array.isArray(state.skippedDays)) {
+        state.skippedDays = state.skippedDays.filter(item => item !== `w${state.currentWeek}_${dayId}`);
+      }
+
+      // Reset temporary swaps & session state for next cycle
       delete state.activeSession[dayId];
 
-      // Stop & reset stopwatch cleanly
+      // Reset stopwatch
       state.stopwatchRunning = false;
       state.stopwatchStartTimestamp = null;
       state.stopwatchElapsedSec = 0;
 
-      // Check if all 5 days in current week are now done; if so, advance week
-      const allDone = PROGRAM_DAYS.every(d => isDayCompletedInCurrentWeek(d.id));
-      if (allDone) {
-        state.currentWeek = (Number(state.currentWeek) || 1) + 1;
+      // Advance week if all 5 days are resolved (completed or skipped), otherwise queue next incomplete day
+      const allResolved = PROGRAM_DAYS.every(d => isDayCompletedInCurrentWeek(d.id));
+      if (allResolved) {
+        state.currentWeek += 1;
         state.selectedDayId = 'd1';
       } else {
         state.selectedDayId = getNextUpDayId();
@@ -3257,9 +3510,9 @@
       updateTimerUI();
       renderWorkoutTab();
       if (newPrNames.length > 0) {
-        showToast(`🏆 New PR on ${newPrNames[0]}! Workout saved.`);
+        showToast(`🏆 New PR on ${newPrNames[0]}! Workout saved`);
       } else {
-        showToast(`Workout saved! (${totalSets} sets • ${Math.round(totalVolume).toLocaleString()} lbs)`);
+        showToast(`Workout saved! Next up: ${getBaseDayById(state.selectedDayId).shortLabel}`);
       }
     }
 
@@ -3336,7 +3589,7 @@
                 <input
                   id="cardioDurationInput"
                   type="text"
-                  inputmode="decimal"
+                  inputmode="text"
                   class="text-input"
                   placeholder="25 or 25:30"
                   oninput="updateCardioPacePreview()"
@@ -3395,7 +3648,7 @@
                 inputmode="decimal"
                 step="0.1"
                 class="text-input"
-                placeholder="${latestWt ? escapeHtml(latestWt.weight) : '225.0'}"
+                placeholder="${latestWt ? escapeHtml(latestWt.weight) : '241.0'}"
               />
             </div>
             <div>
@@ -3471,40 +3724,11 @@
 
       const durationSec = parseDurationToSeconds(durRaw);
       if (!durationSec || durationSec <= 0) {
-        showToast('Enter a valid duration');
+        showToast('Enter a valid duration (e.g. 25 or 25:30)');
         return;
       }
 
       const distance = meta.unitType !== 'none' ? (parseFloat(distRaw) || 0) : 0;
-
-      // Check for new all-time Cardio or Sauna PR before saving
-      const prevStats = getCardioPrStats(type);
-      let newPrBadge = '';
-      if (prevStats && prevStats.sessionsCount > 0) {
-        if (meta.unitType === 'none') {
-          if (durationSec > prevStats.longestDurationSec) newPrBadge = `Longest ${type} (${formatClock(durationSec)})`;
-        } else {
-          if (distance > 0 && distance > prevStats.bestDistance) {
-            newPrBadge = `${meta.unitType === 'floors' ? 'Most Floors' : 'Longest'} ${type} (${formatCardioAmount(type, distance)})`;
-          } else if (distance > 0 && durationSec > 0) {
-            let newMetric = null;
-            if (meta.paceMode === 'pace_mi') newMetric = durationSec / distance;
-            else if (meta.paceMode === 'pace_500m') newMetric = durationSec / (distance / 500);
-            else if (meta.paceMode === 'pace_100m') newMetric = durationSec / (distance / 100);
-            else if (meta.paceMode === 'speed_mph') newMetric = distance / (durationSec / 3600);
-            else if (meta.paceMode === 'floors_min') newMetric = distance / (durationSec / 60);
-
-            if (newMetric !== null && prevStats.bestPaceMetric !== null) {
-              const beatPace = (prevStats.isLowerBetter && newMetric < prevStats.bestPaceMetric)
-                || (prevStats.isHigherBetter && newMetric > prevStats.bestPaceMetric);
-              if (beatPace) {
-                newPrBadge = `Fastest ${type} (${computePaceLabel(type, distance, durationSec)})`;
-              }
-            }
-          }
-        }
-      }
-
       const now = new Date();
       const todayKey = getLocalDateKey(now);
       let timestamp = now.getTime();
@@ -3513,8 +3737,32 @@
         timestamp = new Date(yy, mm - 1, dd, 12, 0, 0).getTime();
       }
 
+      // Check for new all-time Cardio/Sauna PR before saving
+      const prevPr = getCardioPrStats(type);
+      let newPrBadge = '';
+      if (prevPr && prevPr.sessionsCount > 0) {
+        if (type === 'Sauna') {
+          if (durationSec > prevPr.longestDurationSec) newPrBadge = `Longest Sauna (${formatClock(durationSec)})`;
+        } else {
+          if (distance > 0 && distance > prevPr.bestDistance) {
+            newPrBadge = `${meta.unitType === 'floors' ? 'Most Floors' : 'Longest'} ${meta.label} (${formatCardioAmount(type, distance)})`;
+          } else if (distance > 0 && durationSec > 0 && prevPr.bestPaceMetric !== null) {
+            let newMetric = null;
+            if (meta.paceMode === 'pace_mi') newMetric = durationSec / distance;
+            else if (meta.paceMode === 'pace_500m') newMetric = durationSec / (distance / 500);
+            else if (meta.paceMode === 'pace_100m') newMetric = durationSec / (distance / 100);
+            else if (meta.paceMode === 'speed_mph') newMetric = distance / (durationSec / 3600);
+            else if (meta.paceMode === 'floors_min') newMetric = distance / (durationSec / 60);
+
+            if (newMetric !== null && ((prevPr.isLowerBetter && newMetric < prevPr.bestPaceMetric) || (prevPr.isHigherBetter && newMetric > prevPr.bestPaceMetric))) {
+              newPrBadge = `Fastest ${meta.label} (${computePaceLabel(type, distance, durationSec)})`;
+            }
+          }
+        }
+      }
+
       state.cardioLogs.unshift({
-        id: `cd_${timestamp}_${Math.floor(Math.random() * 1000)}`,
+        id: `cd_${timestamp}`,
         type,
         location,
         date: dateStr,
@@ -3550,7 +3798,6 @@
         timestamp = new Date(yy, mm - 1, dd, 8, 0, 0).getTime();
       }
 
-      // Replace existing entry on same date if present so daily weigh-ins stay clean
       state.weightLogs = (state.weightLogs || []).filter(entry => entry.date !== dateStr);
       state.weightLogs.unshift({
         id: `wt_${timestamp}`,
@@ -3945,7 +4192,6 @@
       const streak = computeContinuousStreak();
       const isSummaryOpen = Boolean(state.summarySectionOpen);
 
-      // Build activity sets across all dates for calendar dots & monthly summary
       const liftedDates = new Set();
       const cardioDates = new Set();
       const saunaDates = new Set();
@@ -4163,7 +4409,7 @@
               <div class="text-base font-extrabold text-white mt-0.5">
                 ${prStats.isBodyweightOnly
                   ? (prStats.bestBwReps > 0 ? `${prStats.bestBwReps} reps` : '—')
-                  : (prStats.bestWeight > 0 ? `${prStats.bestWeight} lbs × ${prStats.bestWeightReps}` : '—')}
+                  : (prStats.bestWeight > 0 ? `${prStats.bestWeight} × ${prStats.bestWeightReps}` : '—')}
               </div>
               <div class="text-[11px] text-slate-400">${prStats.bestWeightDate || prStats.bestBwRepsDate ? escapeHtml(formatDisplayDate(prStats.bestWeightDate || prStats.bestBwRepsDate)) : 'Not logged yet'}</div>
             </div>
@@ -4393,9 +4639,9 @@
           const dateHeader = formatDisplayDate(w.date, w.timestamp);
           const hasNotes = Boolean((w.notes || '').trim());
           const exSummary = (w.exercises || []).map(ex => {
-            const topSet = (ex.sets || [])[0];
+            const topSet = (ex.sets || []).find(s => !s.isWarmup) || (ex.sets || [])[0];
             const setTxt = topSet ? `${ex.sets.length}×${topSet.reps} @ ${topSet.weight} lbs` : `${(ex.sets || []).length} sets`;
-            return `<div class="text-xs text-slate-300 flex justify-between py-0.5"><span>${escapeHtml(ex.name)}</span><span class="text-slate-400">${escapeHtml(setTxt)}</span></div>`;
+            return `<div class="text-xs text-slate-300 flex justify-between py-0.5"><span>${escapeHtml(ex.name)}${ex.isSuperset ? ' ⚡' : ''}</span><span class="text-slate-400">${escapeHtml(setTxt)}</span></div>`;
           }).join('');
 
           return `
@@ -4449,7 +4695,7 @@
       }).join('') : `
         <div class="card text-center py-6">
           <div class="text-sm font-bold text-slate-300">No sessions logged for ${selectedDateInMonth ? escapeHtml(formatDisplayDate(selectedDateInMonth)) : escapeHtml(monthLabel)}</div>
-          <div class="text-xs text-slate-400 mt-1">Complete a workout, log cardio/sauna, or use the backfill button above.</div>
+          <div class="text-xs text-slate-400 mt-1">Complete a workout, log cardio/sauna, or use the backfill button below.</div>
         </div>
       `;
 
@@ -4516,8 +4762,6 @@
           `}
         </div>
 
-        ${prCardHtml}
-
         <div class="card">
           <div class="flex items-center justify-between mb-2">
             <button class="btn-secondary px-3 py-1.5" onclick="changeCalendarMonth(-1)">‹</button>
@@ -4540,6 +4784,8 @@
             </div>
           ` : ''}
         </div>
+
+        ${prCardHtml}
 
         <button class="btn-secondary w-full py-3 font-bold text-emerald-300 border-emerald-500/30" onclick="openBackfillModal()">
           + Log Missed / Past Session (Lifting or Cardio)
@@ -4612,7 +4858,7 @@
       const exRows = (w.exercises || []).map((ex, exIdx) => {
         const setsHtml = (ex.sets || []).map((s, sIdx) => `
           <div class="grid grid-cols-3 gap-2 items-center mt-1.5">
-            <span class="text-xs text-slate-400">Set ${sIdx + 1}</span>
+            <span class="text-xs text-slate-400">${s.isWarmup ? 'Warm-Up' : `Set ${sIdx + 1}`}</span>
             <input id="editW_${exIdx}_${sIdx}_wt" type="number" class="num-input h-9 text-sm" value="${s.weight}" />
             <input id="editW_${exIdx}_${sIdx}_rp" type="number" class="num-input h-9 text-sm" value="${s.reps}" />
           </div>
@@ -4686,8 +4932,10 @@
           const rp = Number(document.getElementById(`editW_${exIdx}_${sIdx}_rp`)?.value) || 0;
           s.weight = wt;
           s.reps = rp;
-          totalSets += 1;
-          totalVolume += wt * rp;
+          if (!s.isWarmup) {
+            totalSets += 1;
+            totalVolume += wt * rp;
+          }
         });
       });
       w.totalSets = totalSets;
@@ -4912,7 +5160,7 @@
           const sets = Array.from({ length: ex.setsCount || 3 }, () => {
             totalSets += 1;
             totalVolume += hydrated.weight * hydrated.reps;
-            return { weight: hydrated.weight, reps: hydrated.reps };
+            return { weight: hydrated.weight, reps: hydrated.reps, isWarmup: false };
           });
           return {
             id: ex.id,
@@ -4968,7 +5216,7 @@
       const sortedWeights = [...(state.weightLogs || [])].sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
       const latestWt = sortedWeights[0];
       const prevWt = sortedWeights[1];
-      let weightLine = 'Not logged yet (default baseline ~225 lbs)';
+      let weightLine = 'Not logged yet (default baseline ~241 lbs)';
       if (latestWt) {
         const diff = prevWt ? Number((latestWt.weight - prevWt.weight).toFixed(1)) : 0;
         const deltaTxt = prevWt ? ` (${diff > 0 ? '+' : ''}${diff} lbs vs ${prevWt.date})` : '';
@@ -4977,8 +5225,8 @@
 
       const recentWorkouts = (state.history || []).slice(0, 5).map(w => {
         const exList = (w.exercises || []).map(ex => {
-          const setsTxt = (ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(', ');
-          return `${ex.name} [${setsTxt}] (effort ${ex.effort || 3}/5)`;
+          const setsTxt = (ex.sets || []).map(s => `${s.weight}x${s.reps}${s.isWarmup ? ' (Warm-up)' : ''}`).join(', ');
+          return `${ex.name}${ex.isSuperset ? ' [Superset]' : ''} [${setsTxt}] (effort ${ex.effort || 3}/5)`;
         }).join('; ');
         return `• ${w.date} (${w.dayLabel} ${w.workoutTitle}): ${w.totalSets || 0} sets, ${w.totalVolume || 0} lbs${w.durationSec ? ', ' + formatClock(w.durationSec) : ''}. Lifts: ${exList}${w.notes ? ` | Notes: ${w.notes}` : ''}`;
       }).join('\n');
@@ -4993,10 +5241,18 @@
       const todayCardio = (state.cardioLogs || []).filter(c => c.date === todayKey);
       const completedTodaySummary = (todayLifts.length > 0 || todayCardio.length > 0)
         ? [
-            ...todayLifts.map(w => `Lifting: ${w.dayLabel} ${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs)`),
-            ...todayCardio.map(c => `${c.type}: ${formatClock(c.durationSec)}${c.distance ? ' (' + formatCardioAmount(c.type, c.distance) + ')' : ''}`)
-          ].join(' | ')
+            ...todayLifts.map(w => `Lifting: ${w.dayLabel || ''} ${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs)`),
+            ...todayCardio.map(c => {
+              const amt = formatCardioAmount(c.type, c.distance);
+              return `${c.type}: ${formatClock(c.durationSec)}${amt ? ', ' + amt : ''}`;
+            })
+          ].join('; ')
         : 'Nothing logged yet today.';
+
+      const skippedThisWeek = PROGRAM_DAYS
+        .map((d, idx) => isDaySkippedInWeek(state.currentWeek, d.id) ? `W${state.currentWeek} D${idx + 1} (${d.shortLabel})` : null)
+        .filter(Boolean);
+      const skippedSummary = skippedThisWeek.length > 0 ? skippedThisWeek.join(', ') : 'None';
 
       const nextDay = getBaseDayById(state.selectedDayId || getNextUpDayId());
       const nextSess = ensureDaySession(nextDay.id);
@@ -5006,6 +5262,7 @@
 Today's Date: ${todayKey}.
 Athlete Profile: 40yo male, 6'2". Current Body Weight: ${weightLine}. Goal: Lean muscle, strength progression, conditioning, and joint longevity.
 Current Cycle: Week ${state.currentWeek}.
+Skipped Days in Week ${state.currentWeek}: ${skippedSummary}.
 Already Completed Today (${todayKey}): ${completedTodaySummary}
 Next Up in Rotation (Upcoming / Next Session — NOT today if the athlete already trained today): ${nextDay.shortLabel} (${nextDay.title}).
 Exercises Queued in Upcoming Workout (DO NOT suggest duplicates of these when recommending a swap):
@@ -5154,8 +5411,8 @@ ${recentCardio || 'None logged yet.'}
         if (lifts.length > 0) {
           const liftDetails = lifts.map(w => {
             const exBreakdown = (w.exercises || []).map(ex => {
-              const setsStr = (ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(', ');
-              return `${ex.name}: ${setsStr} (effort ${ex.effort || 3}/5)`;
+              const setsStr = (ex.sets || []).map(s => `${s.weight}x${s.reps}${s.isWarmup ? ' (Warm-up)' : ''}`).join(', ');
+              return `${ex.name}${ex.isSuperset ? ' [Superset]' : ''}: ${setsStr} (effort ${ex.effort || 3}/5)`;
             }).join('; ');
             return `${w.dayLabel || ''} ${w.workoutTitle} (${w.totalSets} sets, ${w.totalVolume} lbs${w.durationSec ? ', ' + formatClock(w.durationSec) : ''}) — ${exBreakdown}${w.notes ? ` [Notes: ${w.notes}]` : ''}`;
           }).join(' | ');
@@ -5200,7 +5457,6 @@ ${recentCardio || 'None logged yet.'}
         return;
       }
 
-      // Show temporary typing indicator
       state.chatMessages.push({
         role: 'assistant',
         text: 'Thinking...',
