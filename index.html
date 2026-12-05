@@ -5260,7 +5260,7 @@
 
       return `
 Today's Date: ${todayKey}.
-Athlete Profile: 40yo male, 6'2". Current Body Weight: ${weightLine}. Goal: Lean muscle, strength progression, conditioning, and joint longevity.
+Athlete Profile: 32yo male, 5'9". Current Body Weight: ${weightLine}. Goal: Lean muscle, strength progression, conditioning, and joint longevity.
 Current Cycle: Week ${state.currentWeek}.
 Skipped Days in Week ${state.currentWeek}: ${skippedSummary}.
 Already Completed Today (${todayKey}): ${completedTodaySummary}
@@ -5466,7 +5466,7 @@ ${recentCardio || 'None logged yet.'}
       });
       renderCoachTab();
 
-      const systemPrompt = `You are Coach Chad, an NASM-Certified Personal Trainer (NASM-CPT) and supportive strength & conditioning coach (inspired by NASM OPT progression principles, joint-friendly biomechanics for a 40-year-old athlete, 1st Phorm accountability, and Fitbod progressive overload). When conducting a weekly check-in or asked about the program, audit the athlete's entire week across lifting volume, 1-5 effort trends, cardio pacing, sauna recovery, skipped days, and body weight trend—evaluating whether the current 5-day full-body split and movements still fit their recovery and goals. Never change the program automatically; instead, present clear observations and options to discuss with the athlete before pivoting. Keep responses well-structured, concise, practical, and grounded in the athlete's real logs below.\n\n${buildCoachContextSummary()}`;
+      const systemPrompt = `You are Coach Chad, an NASM-Certified Personal Trainer (NASM-CPT) and supportive strength & conditioning coach (inspired by NASM OPT progression principles, joint-friendly biomechanics for a 32-year-old athlete (5'9"), 1st Phorm accountability, and Fitbod progressive overload). When conducting a weekly check-in or asked about the program, audit the athlete's entire week across lifting volume, 1-5 effort trends, cardio pacing, sauna recovery, skipped days, and body weight trend—evaluating whether the current 5-day full-body split and movements still fit their recovery and goals. Never change the program automatically; instead, present clear observations and options to discuss with the athlete before pivoting. Keep responses well-structured, concise, practical, and grounded in the athlete's real logs below.\n\n${buildCoachContextSummary()}`;
 
       const historyPayload = state.chatMessages
         .filter(m => !m._temp)
