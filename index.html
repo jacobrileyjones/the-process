@@ -3915,7 +3915,7 @@
                 ? (stats.bestBwReps > 0 ? `${stats.bestBwReps} reps` : '—')
                 : (stats.bestWeight > 0 ? `${stats.bestWeight} lbs × ${stats.bestWeightReps}` : '—')}
             </div>
-            <div class="text-[11px] text-slate-400 mt-0.5">${stats.bestWeightDate || stats.bestBwRepsDate ? escapeHtml(formatDisplayDate(stats.bestWeightDate || stats.bestBwRepsDate)) : 'No sets logged yet'}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${stats.bestWeightDate || stats.bestBwRepsDate ? escapeHtml(formatDisplayDate(stats.bestWeightDate || stats.bestBwRepsDate)) : 'Not logged yet'}</div>
           </div>
           <div class="stat-tile">
             <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">${stats.isBodyweightOnly ? 'Total Sessions' : 'Best Est. 1RM'}</div>
@@ -5234,7 +5234,7 @@
       const recentCardio = (state.cardioLogs || []).slice(0, 6).map(c => {
         const amountText = formatCardioAmount(c.type, c.distance);
         const pace = amountText ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
-        return `• ${c.date}: ${c.type} (${c.location}) — ${formatClock(c.durationSec)}${amountText ? ', ' + amountText : ''}${pace ? ' (' + pace + ')' : ''}${c.notes ? ' | Notes: ' + c.notes : ''}`;
+        return `• ${c.date}: ${c.type} (${c.location}) — ${formatClock(c.durationSec)}${amountText ? ', ' + amountText : ''}${pace ? ' (' + pace + ')' : ''}${c.notes ? ' | Notes: ${c.notes}' : ''}`;
       }).join('\n');
 
       const todayLifts = (state.history || []).filter(w => w.date === todayKey);
@@ -5458,15 +5458,14 @@ ${recentCardio || 'None logged yet.'}
         return;
       }
 
-      state.chatMessages.push({
-        role: 'assistant',
-        text: 'Thinking...',
-        timestamp: formatNowChatTimestamp(),
-        _temp: true
-      });
-      renderCoachTab();
+      const systemPrompt = `You are Coach Chad, an NASM-Certified Personal Trainer (NASM-CPT) and supportive strength & conditioning coach (inspired by NASM OPT progression principles, joint-friendly biomechanics for a 32-year-old athlete (5'9"), and Fitbod progressive overload). Never use hashtags.
 
-      const systemPrompt = `You are Coach Chad, an NASM-Certified Personal Trainer (NASM-CPT) and supportive strength & conditioning coach (inspired by NASM OPT progression principles, joint-friendly biomechanics for a 32-year-old athlete (5'9"), 1st Phorm accountability, and Fitbod progressive overload). When conducting a weekly check-in or asked about the program, audit the athlete's entire week across lifting volume, 1-5 effort trends, cardio pacing, sauna recovery, skipped days, and body weight trend—evaluating whether the current 5-day full-body split and movements still fit their recovery and goals. Never change the program automatically; instead, present clear observations and options to discuss with the athlete before pivoting. Keep responses well-structured, concise, practical, and grounded in the athlete's real logs below.\n\n${buildCoachContextSummary()}`;
+RESPONSE LENGTH & FOCUS RULE:
+- For normal chat messages, feedback, or quick questions, reply directly and concisely in 2-4 short sentences. NEVER launch into unrequested multi-bullet breakdowns, workout recaps, or tomorrow's plan unless the user explicitly asks for them.
+- Reserve full structured breakdowns strictly for Weekly Check-In, Analyze Date (Check), or explicit user requests (e.g., "break down my workout" or "what is the plan for tomorrow?").
+- When conducting a Weekly Check-In or asked about the program, audit the athlete's entire week across lifting volume, 1-5 effort trends, cardio pacing, sauna recovery, skipped days, and body weight trend—evaluating whether the current 5-day full-body split and movements still fit their recovery and goals. Never change the program automatically; instead, present clear observations and options to discuss with the athlete before pivoting.
+
+Ground all coaching in the athlete's real logs below:\n\n${buildCoachContextSummary()}`;
 
       const historyPayload = state.chatMessages
         .filter(m => !m._temp)
