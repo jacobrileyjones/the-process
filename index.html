@@ -5330,7 +5330,7 @@ ${recentCardio || 'None logged yet.'}
           </div>
 
           <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-800">
-            <button class="btn-secondary w-full text-xs" onclick="sendCoachPrompt('Review my recent workouts and cardio — how is my pacing, recovery, and progression looking?')">
+            <button class="btn-secondary w-full text-xs" onclick="sendCoachPrompt('As my NASM-CPT coach, audit my full week across lifting, cardio, sauna, recovery, and body weight. Does my current 5-day split and exercise selection still fit my goals, or should we discuss any adjustments or a split pivot?')">
               📊 Weekly Check-In
             </button>
             <div class="flex gap-1.5">
@@ -5351,6 +5351,7 @@ ${recentCardio || 'None logged yet.'}
               type="text"
               class="text-input"
               placeholder="Ask Coach Chad anything..."
+              onfocus="handleMobileInputFocus(this)"
               onkeydown="if(event.key==='Enter') sendCoachPrompt()"
             />
             <button class="btn-primary flex-shrink-0" onclick="sendCoachPrompt()">Send</button>
@@ -5465,7 +5466,7 @@ ${recentCardio || 'None logged yet.'}
       });
       renderCoachTab();
 
-      const systemPrompt = `You are Coach Chad, a supportive, sharp, knowledgeable strength & conditioning coach (inspired by 1st Phorm accountability and Fitbod progressive overload). Keep responses concise (3–6 short sentences or tight bullets), practical, encouraging, and directly grounded in the athlete's real logs below.\n\n${buildCoachContextSummary()}`;
+      const systemPrompt = `You are Coach Chad, an NASM-Certified Personal Trainer (NASM-CPT) and supportive strength & conditioning coach (inspired by NASM OPT progression principles, joint-friendly biomechanics for a 40-year-old athlete, 1st Phorm accountability, and Fitbod progressive overload). When conducting a weekly check-in or asked about the program, audit the athlete's entire week across lifting volume, 1-5 effort trends, cardio pacing, sauna recovery, skipped days, and body weight trend—evaluating whether the current 5-day full-body split and movements still fit their recovery and goals. Never change the program automatically; instead, present clear observations and options to discuss with the athlete before pivoting. Keep responses well-structured, concise, practical, and grounded in the athlete's real logs below.\n\n${buildCoachContextSummary()}`;
 
       const historyPayload = state.chatMessages
         .filter(m => !m._temp)
@@ -5561,6 +5562,33 @@ ${recentCardio || 'None logged yet.'}
       if (backdrop) backdrop.classList.remove('open');
     }
 
+    function syncVisualViewportHeight() {
+      const shell = document.querySelector('.app-shell');
+      if (!shell) return;
+      if (window.visualViewport) {
+        shell.style.height = `${window.visualViewport.height}px`;
+        shell.style.top = `${window.visualViewport.offsetTop}px`;
+        shell.style.bottom = 'auto';
+      } else {
+        shell.style.height = '100%';
+        shell.style.top = '0px';
+        shell.style.bottom = '0px';
+      }
+      const chatList = document.getElementById('coachChatList');
+      if (chatList) {
+        chatList.scrollTop = chatList.scrollHeight;
+      }
+    }
+
+    function handleMobileInputFocus(el) {
+      setTimeout(() => {
+        syncVisualViewportHeight();
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 280);
+    }
+
     function initApp() {
       loadLocalState();
       if (!state.selectedDayId) {
@@ -5568,6 +5596,13 @@ ${recentCardio || 'None logged yet.'}
       }
       renderCurrentTab();
       updateTimerUI();
+      syncVisualViewportHeight();
+
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
+        window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
+      }
+      window.addEventListener('resize', syncVisualViewportHeight);
 
       if (cloudConfig.url && cloudConfig.anonKey) {
         pullStateFromCloud(true);
