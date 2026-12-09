@@ -2835,7 +2835,7 @@
             onchange="updateSessionNotes('${day.id}', this.value)"
           >${escapeHtml(session.notes || '')}</textarea>
 
-          <button class="btn-primary w-full mt-4 py-3.5 text-base" onclick="completeWorkoutSession('${day.id}')">
+          <button class="btn-primary w-full mt-4 py-3.5 text-base" onclick="confirmCompleteWorkoutSession('${day.id}')">
             ✓ Complete & Save Workout
           </button>
         </div>
@@ -4668,119 +4668,118 @@
           const c = item.data;
           const isSauna = c.type === 'Sauna';
           const dateHeader = formatDisplayDate(c.date, c.timestamp);
-          const hasNotes = Boolean((c.notes || '').trim());
           const amountText = formatCardioAmount(c.type, c.distance);
           const pace = amountText ? computePaceLabel(c.type, c.distance, c.durationSec) : '';
+          const hasNotes = Boolean((c.notes || '').trim());
+
           return `
             <div class="card">
               <div class="flex items-center justify-between gap-2">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">${escapeHtml(dateHeader)}</div>
-                <span class="badge-chip ${isSauna ? 'badge-amber' : 'badge-sky'}">${isSauna ? 'Heat Recovery' : 'Cardio'}</span>
+                <span class="badge-chip ${isSauna ? 'badge-amber' : 'badge-sky'}">${isSauna ? 'Sauna' : 'Cardio'}</span>
               </div>
-              <div class="text-base font-extrabold text-white mt-1.5 leading-snug">${escapeHtml(c.type)}</div>
+              <div class="text-base font-extrabold text-white mt-1.5 leading-snug">${escapeHtml(c.type)} • ${escapeHtml(c.location || 'Inside')}</div>
               <div class="text-xs text-slate-400 mt-1">
-                ${escapeHtml(c.location || 'Inside')} • ${formatClock(c.durationSec)}
-                ${amountText ? ` • ${escapeHtml(amountText)}` : ''}
-                ${pace ? ` • ${escapeHtml(pace)}` : ''}
+                Duration: ${formatClock(c.durationSec)}${amountText ? ` • ${escapeHtml(amountText)}` : ''}${pace ? ` • ${escapeHtml(pace)}` : ''}
               </div>
               <div class="flex items-center justify-end gap-2 mt-3 pt-2.5 border-t border-slate-800/80 flex-wrap">
-                ${hasNotes ? `<button id="notesBtn_${c.id}" class="btn-secondary" onclick="toggleTimelineNotes('${c.id}')">View Notes</button>` : ''}
+                ${hasNotes ? `<button id="cnotesBtn_${c.id}" class="btn-secondary" onclick="toggleCardioTimelineNotes('${c.id}')">View Notes</button>` : ''}
                 <button class="btn-secondary" onclick="openEditCardioModal('${c.id}')">Edit</button>
                 <button class="btn-danger" onclick="confirmDeleteCardio('${c.id}')">Delete</button>
               </div>
-              ${hasNotes ? `<div id="notes_${c.id}" class="hidden text-xs text-slate-300 mt-2.5 bg-slate-900/70 p-2.5 rounded-xl border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
+              ${hasNotes ? `<div id="cnotes_${c.id}" class="hidden text-xs text-slate-300 mt-2.5 bg-slate-900/70 p-2.5 rounded-xl border border-slate-800">${escapeHtml(c.notes)}</div>` : ''}
             </div>
           `;
         }
       }).join('') : `
         <div class="card text-center py-6">
-          <div class="text-sm font-bold text-slate-300">No sessions logged for ${selectedDateInMonth ? escapeHtml(formatDisplayDate(selectedDateInMonth)) : escapeHtml(monthLabel)}</div>
-          <div class="text-xs text-slate-400 mt-1">Complete a workout, log cardio/sauna, or use the backfill button below.</div>
+          <div class="text-sm font-bold text-slate-300">No sessions logged for ${escapeHtml(selectedDateInMonth ? formatDisplayDate(selectedDateInMonth) : monthLabel)}</div>
+          <div class="text-xs text-slate-400 mt-1">Complete a workout, log cardio/sauna, or tap + Log Missed / Past Session below.</div>
         </div>
       `;
 
       main.innerHTML = `
         <div class="card">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 flex-wrap">
-              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">${monthNameUpper} SUMMARY</div>
-              <span class="badge-chip">🔥 ${streak} ${streak === 1 ? 'Day' : 'Days'}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">${escapeHtml(monthNameUpper)} SUMMARY</span>
+              <span class="badge-chip badge-amber">🔥 ${streak}d streak</span>
             </div>
-            <button class="btn-secondary" onclick="toggleSummarySection()">${isSummaryOpen ? 'Hide' : 'Details'}</button>
+            <button class="btn-secondary text-[11px] py-1 px-2.5" onclick="toggleSummarySection()">
+              ${isSummaryOpen ? 'Hide' : 'Details'}
+            </button>
           </div>
 
-          ${!isSummaryOpen ? `
-            <div class="grid grid-cols-5 gap-1.5 mt-3 pt-2.5 border-t border-slate-800/80 text-center">
-              <div class="py-1.5 px-1 rounded-xl bg-slate-900/70 border border-slate-800/80">
-                <div class="text-xs">📅</div>
-                <div class="text-[11px] font-extrabold text-white mt-0.5">${monthActiveSet.size}/${daysInMonth}</div>
-              </div>
-              <div class="py-1.5 px-1 rounded-xl bg-slate-900/70 border border-slate-800/80">
-                <div class="text-xs">⭐</div>
-                <div class="text-[11px] font-extrabold text-emerald-300 mt-0.5">${allThreeDaysCount}</div>
-              </div>
-              <div class="py-1.5 px-1 rounded-xl bg-slate-900/70 border border-slate-800/80">
-                <div class="text-xs">🏃</div>
-                <div class="text-[11px] font-extrabold text-sky-300 mt-0.5">${escapeHtml(compactCardioHighlight)}</div>
-              </div>
-              <div class="py-1.5 px-1 rounded-xl bg-slate-900/70 border border-slate-800/80">
-                <div class="text-xs">🌡️</div>
-                <div class="text-[11px] font-extrabold text-amber-300 mt-0.5">${monthSaunaMin}m</div>
-              </div>
-              <div class="py-1.5 px-1 rounded-xl bg-slate-900/70 border border-slate-800/80 cursor-pointer" onclick="openWeightTrendModal()">
-                <div class="text-xs">⚖️</div>
-                <div class="text-[11px] font-extrabold text-white mt-0.5">${displayWeight ? `${Math.round(displayWeight.weight)}` : '—'}</div>
-              </div>
+          <div class="grid grid-cols-5 gap-1.5 mt-2.5 text-center">
+            <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800">
+              <div class="text-xs">📅</div>
+              <div class="text-xs font-extrabold text-white mt-0.5">${monthActiveSet.size}/${daysInMonth}</div>
             </div>
-          ` : `
-            <div class="mt-3">
+            <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800">
+              <div class="text-xs">⭐</div>
+              <div class="text-xs font-extrabold text-emerald-300 mt-0.5">${allThreeDaysCount}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800">
+              <div class="text-xs">🏃</div>
+              <div class="text-xs font-extrabold text-sky-300 mt-0.5">${escapeHtml(compactCardioHighlight)}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800">
+              <div class="text-xs">🌡️</div>
+              <div class="text-xs font-extrabold text-amber-300 mt-0.5">${monthSaunaMin}m</div>
+            </div>
+            <div class="p-2 rounded-xl bg-slate-900/75 border border-slate-800 cursor-pointer" onclick="openWeightTrendModal()">
+              <div class="text-xs">⚖️</div>
+              <div class="text-xs font-extrabold text-white mt-0.5">${displayWeight ? Number(displayWeight.weight).toFixed(0) : '—'}</div>
+            </div>
+          </div>
+
+          ${isSummaryOpen ? `
+            <div class="mt-3 pt-3 border-t border-slate-800">
               <div class="grid grid-cols-3 gap-2">
                 <div class="stat-tile">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Active Days</div>
-                  <div class="text-lg font-extrabold text-white mt-0.5">${monthActiveSet.size} <span class="text-xs font-normal text-slate-400">/ ${daysInMonth}</span></div>
+                  <div class="text-[10px] font-bold uppercase text-slate-400">Active Days</div>
+                  <div class="text-base font-extrabold text-white mt-0.5">${monthActiveSet.size}/${daysInMonth}</div>
                 </div>
                 <div class="stat-tile">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">All-3 Days</div>
-                  <div class="text-lg font-extrabold text-white mt-0.5">${allThreeDaysCount} <span class="text-xs font-normal text-slate-400">days</span></div>
+                  <div class="text-[10px] font-bold uppercase text-emerald-400">All-3 Days</div>
+                  <div class="text-base font-extrabold text-emerald-300 mt-0.5">${allThreeDaysCount}</div>
                 </div>
                 <div class="stat-tile">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Sauna Time</div>
-                  <div class="text-lg font-extrabold text-white mt-0.5">${monthSaunaMin} <span class="text-xs font-normal text-slate-400">min</span></div>
+                  <div class="text-[10px] font-bold uppercase text-amber-400">Sauna Time</div>
+                  <div class="text-base font-extrabold text-amber-300 mt-0.5">${monthSaunaSec > 0 ? formatClock(monthSaunaSec) : '0:00'}</div>
                 </div>
               </div>
 
-              <div class="stat-tile mt-2 flex items-center justify-between">
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Monthly Lifting</div>
-                  <div class="text-base font-extrabold text-white mt-0.5">${monthLifting.length} ${monthLifting.length === 1 ? 'Session' : 'Sessions'} • ${Math.round(monthLiftVolume).toLocaleString()} lbs</div>
-                </div>
-                <span class="text-xl">🏋️</span>
+              <div class="stat-tile mt-2">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Monthly Lifting</div>
+                <div class="text-base font-extrabold text-white mt-0.5">${monthLifting.length} session${monthLifting.length === 1 ? '' : 's'} • ${Math.round(monthLiftVolume).toLocaleString()} lbs</div>
               </div>
 
               ${cardioAndWeightGridHtml}
             </div>
-          `}
+          ` : ''}
         </div>
 
         <div class="card">
-          <div class="flex items-center justify-between mb-2">
-            <button class="btn-secondary px-3 py-1.5" onclick="changeCalendarMonth(-1)">‹</button>
-            <h2 class="text-base font-extrabold text-white">${escapeHtml(monthLabel)}</h2>
-            <button class="btn-secondary px-3 py-1.5" onclick="changeCalendarMonth(1)">›</button>
-          </div>
-
-          <div class="flex items-center justify-center gap-4 text-[11px] font-semibold text-slate-400 mb-1">
-            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#10b981;"></span>Lifted</span>
-            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#38bdf8;"></span>Cardio</span>
-            <span class="flex items-center gap-1.5"><span class="cal-dot" style="background:#f59e0b;"></span>Sauna</span>
+          <div class="flex items-center justify-between gap-2">
+            <button class="btn-secondary px-3" onclick="stepCalendarMonth(-1)" aria-label="Previous month">‹</button>
+            <div class="text-center">
+              <div class="text-base font-extrabold text-white">${escapeHtml(monthLabel)}</div>
+              <div class="flex items-center justify-center gap-3 text-[10px] font-semibold text-slate-400 mt-0.5">
+                <span class="inline-flex items-center gap-1"><span class="cal-dot" style="background:#10b981;"></span>Lifted</span>
+                <span class="inline-flex items-center gap-1"><span class="cal-dot" style="background:#38bdf8;"></span>Cardio</span>
+                <span class="inline-flex items-center gap-1"><span class="cal-dot" style="background:#f59e0b;"></span>Sauna</span>
+              </div>
+            </div>
+            <button class="btn-secondary px-3" onclick="stepCalendarMonth(1)" aria-label="Next month">›</button>
           </div>
 
           <div class="cal-grid">${calCellsHtml}</div>
 
           ${selectedDateInMonth ? `
-            <div class="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between">
-              <span class="text-xs font-bold text-emerald-400">Showing ${escapeHtml(formatDisplayDate(selectedDateInMonth))}</span>
-              <button class="btn-secondary text-xs" onclick="selectCalendarDate(null)">Show Full Month</button>
+            <div class="mt-3 pt-2.5 border-t border-slate-800 flex items-center justify-between text-xs">
+              <span class="text-slate-300">Showing: <strong class="text-white">${escapeHtml(formatDisplayDate(selectedDateInMonth))}</strong></span>
+              <button class="text-emerald-400 font-bold" onclick="clearCalendarDateFilter()">Show Full Month</button>
             </div>
           ` : ''}
         </div>
@@ -4788,38 +4787,35 @@
         ${prCardHtml}
 
         <button class="btn-secondary w-full py-3 font-bold text-emerald-300 border-emerald-500/30" onclick="openBackfillModal()">
-          + Log Missed / Past Session (Lifting or Cardio)
+          + Log Missed / Past Session
         </button>
 
-        <div class="flex items-center justify-between px-1">
-          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-            ${selectedDateInMonth ? `${escapeHtml(formatDisplayDate(selectedDateInMonth))} Log` : `${monthNameUpper} Log`}
-          </span>
-          <span class="text-xs text-slate-400">${filteredTimeline.length} ${filteredTimeline.length === 1 ? 'session' : 'sessions'}</span>
-        </div>
-
-        ${timelineHtml}
+        <div class="space-y-3">${timelineHtml}</div>
       `;
     }
 
-    function changeCalendarMonth(delta) {
-      let m = state.calendarMonth + delta;
-      let y = state.calendarYear;
+    function stepCalendarMonth(delta) {
+      const now = new Date();
+      let y = Number.isInteger(state.calendarYear) ? state.calendarYear : now.getFullYear();
+      let m = Number.isInteger(state.calendarMonth) ? state.calendarMonth : now.getMonth();
+      m += delta;
       if (m < 0) { m = 11; y -= 1; }
       if (m > 11) { m = 0; y += 1; }
-      state.calendarMonth = m;
       state.calendarYear = y;
+      state.calendarMonth = m;
       state.selectedCalendarDate = null;
       saveState();
       renderProgressTab();
     }
 
     function selectCalendarDate(dateKey) {
-      if (!dateKey || state.selectedCalendarDate === dateKey) {
-        state.selectedCalendarDate = null;
-      } else {
-        state.selectedCalendarDate = dateKey;
-      }
+      state.selectedCalendarDate = state.selectedCalendarDate === dateKey ? null : dateKey;
+      saveState();
+      renderProgressTab();
+    }
+
+    function clearCalendarDateFilter() {
+      state.selectedCalendarDate = null;
       saveState();
       renderProgressTab();
     }
@@ -4828,44 +4824,146 @@
       const el = document.getElementById(`sets_${workoutId}`);
       const btn = document.getElementById(`setsBtn_${workoutId}`);
       if (!el) return;
-      el.classList.toggle('hidden');
-      if (btn) {
-        btn.textContent = el.classList.contains('hidden') ? 'View Sets' : 'Hide Sets';
-      }
+      const hidden = el.classList.toggle('hidden');
+      if (btn) btn.textContent = hidden ? 'View Sets' : 'Hide Sets';
     }
 
-    function toggleTimelineNotes(itemId) {
-      const el = document.getElementById(`notes_${itemId}`);
-      const btn = document.getElementById(`notesBtn_${itemId}`);
+    function toggleTimelineNotes(workoutId) {
+      const el = document.getElementById(`notes_${workoutId}`);
+      const btn = document.getElementById(`notesBtn_${workoutId}`);
       if (!el) return;
-      el.classList.toggle('hidden');
-      if (btn) {
-        btn.textContent = el.classList.contains('hidden') ? 'View Notes' : 'Hide Notes';
-      }
+      const hidden = el.classList.toggle('hidden');
+      if (btn) btn.textContent = hidden ? 'View Notes' : 'Hide Notes';
     }
+
+    function toggleCardioTimelineNotes(cardioId) {
+      const el = document.getElementById(`cnotes_${cardioId}`);
+      const btn = document.getElementById(`cnotesBtn_${cardioId}`);
+      if (!el) return;
+      const hidden = el.classList.toggle('hidden');
+      if (btn) btn.textContent = hidden ? 'View Notes' : 'Hide Notes';
+    }
+
+    function confirmCompleteWorkoutSession(dayId) {
+      const session = ensureDaySession(dayId);
+      const dayNum = PROGRAM_DAYS.findIndex(d => d.id === dayId) + 1;
+      let totalSetsToSave = 0;
+      let exercisesCount = 0;
+      const partialWarnings = [];
+
+      session.exercises.forEach(ex => {
+        const sets = session.setsByExId[ex.id] || [];
+        const checkedSets = sets.filter(s => s.done);
+        const validSets = sets.filter(s => (Number(s.weight) || 0) > 0 || (Number(s.reps) || 0) > 0);
+        if (validSets.length === 0) return;
+
+        exercisesCount += 1;
+        if (checkedSets.length > 0 && checkedSets.length < validSets.length) {
+          partialWarnings.push(`${ex.name}: ${checkedSets.length} of ${validSets.length} sets checked`);
+          totalSetsToSave += checkedSets.length;
+        } else {
+          totalSetsToSave += checkedSets.length > 0 ? checkedSets.length : validSets.length;
+        }
+      });
+
+      if (exercisesCount === 0 || totalSetsToSave === 0) {
+        showToast('Log at least 1 set before completing workout');
+        return;
+      }
+
+      const warningHtml = partialWarnings.length > 0 ? `
+        <div class="p-3 rounded-xl bg-amber-500/12 border border-amber-500/35 mb-3 text-xs text-amber-200 space-y-1">
+          <div class="font-extrabold text-amber-300">⚠️ Unchecked Sets Will Not Be Saved:</div>
+          ${partialWarnings.map(w => `<div>• ${escapeHtml(w)}</div>`).join('')}
+        </div>
+      ` : '';
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <span class="badge-chip">W${state.currentWeek} D${dayNum}</span>
+          <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+        </div>
+        <h3 class="text-base font-extrabold text-white mb-1">Complete & Save Workout?</h3>
+        <p class="text-xs text-slate-300 mb-3">
+          Save <strong>${escapeHtml(session.workoutTitle)}</strong> (${totalSetsToSave} set${totalSetsToSave === 1 ? '' : 's'} across ${exercisesCount} exercise${exercisesCount === 1 ? '' : 's'}) and finish today's session?
+        </p>
+        ${warningHtml}
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full py-2.5" onclick="closeModal()">Keep Lifting</button>
+          <button class="btn-primary w-full py-2.5" onclick="completeWorkoutSession('${dayId}'); closeModal();">Confirm & Save</button>
+        </div>
+      `);
+    }
+
+    let editWorkoutDraft = null;
 
     function openEditWorkoutModal(workoutId) {
       const w = (state.history || []).find(item => item.id === workoutId);
       if (!w) return;
 
       const parsedWd = parseWorkoutWeekDay(w);
-      const currentWeekNum = parsedWd ? parsedWd.week : state.currentWeek;
-      const currentDayId = inferWorkoutDayId(w) || 'd1';
+      editWorkoutDraft = {
+        workoutId: w.id,
+        weekNum: parsedWd ? parsedWd.week : state.currentWeek,
+        dayId: inferWorkoutDayId(w) || 'd1',
+        date: w.date || getLocalDateKey(),
+        durationStr: formatClock(w.durationSec || 0),
+        notes: w.notes || '',
+        exercises: JSON.parse(JSON.stringify(w.exercises || []))
+      };
+      renderEditWorkoutModalContent();
+    }
+
+    function syncEditWorkoutDraftFromDom() {
+      if (!editWorkoutDraft) return;
+      const wkEl = document.getElementById('editWorkoutWeek');
+      const dayEl = document.getElementById('editWorkoutDayId');
+      const dateEl = document.getElementById('editWorkoutDate');
+      const durEl = document.getElementById('editWorkoutDur');
+      const notesEl = document.getElementById('editWorkoutNotes');
+
+      if (wkEl) editWorkoutDraft.weekNum = Math.max(1, parseInt(wkEl.value, 10) || editWorkoutDraft.weekNum);
+      if (dayEl) editWorkoutDraft.dayId = dayEl.value || editWorkoutDraft.dayId;
+      if (dateEl) editWorkoutDraft.date = dateEl.value || editWorkoutDraft.date;
+      if (durEl) editWorkoutDraft.durationStr = durEl.value;
+      if (notesEl) editWorkoutDraft.notes = notesEl.value;
+
+      (editWorkoutDraft.exercises || []).forEach((ex, exIdx) => {
+        (ex.sets || []).forEach((s, sIdx) => {
+          const wtEl = document.getElementById(`editW_${exIdx}_${sIdx}_wt`);
+          const rpEl = document.getElementById(`editW_${exIdx}_${sIdx}_rp`);
+          if (wtEl) s.weight = Number(wtEl.value) || 0;
+          if (rpEl) s.reps = Number(rpEl.value) || 0;
+        });
+      });
+    }
+
+    function renderEditWorkoutModalContent() {
+      if (!editWorkoutDraft) return;
       const dayTagOptions = PROGRAM_DAYS.map((d, idx) => `
-        <option value="${d.id}" ${d.id === currentDayId ? 'selected' : ''}>D${idx + 1} (${escapeHtml(d.shortLabel)})</option>
+        <option value="${d.id}" ${d.id === editWorkoutDraft.dayId ? 'selected' : ''}>D${idx + 1} (${escapeHtml(d.shortLabel)})</option>
       `).join('');
 
-      const exRows = (w.exercises || []).map((ex, exIdx) => {
+      const allBankNames = getAllLoggedExerciseNames();
+      const addExOptions = allBankNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+
+      const exRows = (editWorkoutDraft.exercises || []).map((ex, exIdx) => {
         const setsHtml = (ex.sets || []).map((s, sIdx) => `
-          <div class="grid grid-cols-3 gap-2 items-center mt-1.5">
+          <div class="grid grid-cols-[64px_1fr_1fr_28px] gap-1.5 items-center mt-1.5">
             <span class="text-xs text-slate-400">${s.isWarmup ? 'Warm-Up' : `Set ${sIdx + 1}`}</span>
-            <input id="editW_${exIdx}_${sIdx}_wt" type="number" class="num-input h-9 text-sm" value="${s.weight}" />
-            <input id="editW_${exIdx}_${sIdx}_rp" type="number" class="num-input h-9 text-sm" value="${s.reps}" />
+            <input id="editW_${exIdx}_${sIdx}_wt" type="number" inputmode="decimal" class="num-input h-9 text-sm" value="${s.weight}" />
+            <input id="editW_${exIdx}_${sIdx}_rp" type="number" inputmode="numeric" class="num-input h-9 text-sm" value="${s.reps}" />
+            ${(ex.sets || []).length > 1 ? `
+              <button type="button" class="h-9 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400 text-xs" onclick="removeSetInEditWorkout(${exIdx}, ${sIdx})" aria-label="Remove set">✕</button>
+            ` : `<span></span>`}
           </div>
         `).join('');
         return `
           <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
-            <div class="text-xs font-bold text-white">${escapeHtml(ex.name)}</div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-white">${escapeHtml(ex.name)}</div>
+              <button type="button" class="text-[11px] font-bold text-emerald-400 px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30" onclick="addSetInEditWorkout(${exIdx})">+ Add Set</button>
+            </div>
             ${setsHtml}
           </div>
         `;
@@ -4880,7 +4978,7 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-bold text-slate-300 mb-1">Week #</label>
-              <input id="editWorkoutWeek" type="number" min="1" class="text-input" value="${currentWeekNum}" />
+              <input id="editWorkoutWeek" type="number" min="1" class="text-input" value="${editWorkoutDraft.weekNum}" />
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-300 mb-1">Split Day</label>
@@ -4892,44 +4990,101 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
-              <input id="editWorkoutDate" type="date" class="text-input" value="${escapeHtml(w.date)}" />
+              <input id="editWorkoutDate" type="date" class="text-input" value="${escapeHtml(editWorkoutDraft.date)}" />
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
-              <input id="editWorkoutDur" type="text" class="text-input" value="${formatClock(w.durationSec || 0)}" />
+              <input id="editWorkoutDur" type="text" class="text-input" value="${escapeHtml(editWorkoutDraft.durationStr)}" />
             </div>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">Notes</label>
-            <textarea id="editWorkoutNotes" class="textarea-input" rows="2">${escapeHtml(w.notes || '')}</textarea>
+            <textarea id="editWorkoutNotes" class="textarea-input" rows="2">${escapeHtml(editWorkoutDraft.notes)}</textarea>
           </div>
-          <div class="space-y-2 max-h-60 overflow-y-auto">${exRows}</div>
-          <button class="btn-primary w-full py-3" onclick="saveEditedWorkout('${w.id}')">Save Changes</button>
+          <div class="space-y-2 max-h-56 overflow-y-auto">${exRows}</div>
+
+          <div class="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 space-y-2">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">+ Add Missing Exercise</div>
+            <select id="editWorkoutAddSelect" class="select-input text-xs">
+              <option value="">Choose from exercise bank...</option>
+              ${addExOptions}
+            </select>
+            <div class="flex gap-2">
+              <input id="editWorkoutAddCustom" type="text" class="text-input text-xs" placeholder="Or type custom exercise name..." />
+              <button type="button" class="btn-secondary flex-shrink-0 text-xs font-bold text-emerald-300 border-emerald-500/35" onclick="addExerciseInEditWorkout()">+ Add</button>
+            </div>
+          </div>
+
+          <button class="btn-primary w-full py-3" onclick="saveEditedWorkout('${editWorkoutDraft.workoutId}')">Save Changes</button>
         </div>
       `);
+    }
+
+    function addSetInEditWorkout(exIdx) {
+      syncEditWorkoutDraftFromDom();
+      const ex = editWorkoutDraft?.exercises?.[exIdx];
+      if (!ex) return;
+      const last = (ex.sets || [])[ex.sets.length - 1] || { weight: 25, reps: 10, isWarmup: false };
+      ex.sets.push({ weight: Number(last.weight) || 0, reps: Number(last.reps) || 10, isWarmup: false });
+      renderEditWorkoutModalContent();
+    }
+
+    function removeSetInEditWorkout(exIdx, sIdx) {
+      syncEditWorkoutDraftFromDom();
+      const ex = editWorkoutDraft?.exercises?.[exIdx];
+      if (!ex || !Array.isArray(ex.sets) || ex.sets.length <= 1) return;
+      ex.sets.splice(sIdx, 1);
+      renderEditWorkoutModalContent();
+    }
+
+    function addExerciseInEditWorkout() {
+      syncEditWorkoutDraftFromDom();
+      if (!editWorkoutDraft) return;
+      const customVal = (document.getElementById('editWorkoutAddCustom')?.value || '').trim();
+      const selectVal = (document.getElementById('editWorkoutAddSelect')?.value || '').trim();
+      const chosenName = customVal || selectVal;
+      if (!chosenName) {
+        showToast('Select or type an exercise first');
+        return;
+      }
+      const hydrated = hydrateTargetsFromHistory(chosenName, '', 25, 10);
+      editWorkoutDraft.exercises.push({
+        id: `edit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: chosenName,
+        muscle: '',
+        effort: 3,
+        sets: Array.from({ length: 3 }, () => ({
+          weight: hydrated.weight,
+          reps: hydrated.reps,
+          isWarmup: false
+        }))
+      });
+      renderEditWorkoutModalContent();
     }
 
     function saveEditedWorkout(workoutId) {
       const w = (state.history || []).find(item => item.id === workoutId);
       if (!w) return;
 
-      const editedWeek = Math.max(1, parseInt(document.getElementById('editWorkoutWeek')?.value, 10) || state.currentWeek);
-      const editedDayId = document.getElementById('editWorkoutDayId')?.value || inferWorkoutDayId(w) || 'd1';
+      syncEditWorkoutDraftFromDom();
+      const editedWeek = editWorkoutDraft ? editWorkoutDraft.weekNum : Math.max(1, parseInt(document.getElementById('editWorkoutWeek')?.value, 10) || state.currentWeek);
+      const editedDayId = editWorkoutDraft ? editWorkoutDraft.dayId : (document.getElementById('editWorkoutDayId')?.value || inferWorkoutDayId(w) || 'd1');
       const editedDayNum = Math.max(1, PROGRAM_DAYS.findIndex(d => d.id === editedDayId) + 1);
       w.weekNum = editedWeek;
       w.dayId = editedDayId;
       w.dayLabel = `W${editedWeek} D${editedDayNum}`;
 
-      w.date = document.getElementById('editWorkoutDate')?.value || w.date;
-      w.durationSec = parseDurationToSeconds(document.getElementById('editWorkoutDur')?.value || '0');
-      w.notes = document.getElementById('editWorkoutNotes')?.value || '';
+      w.date = editWorkoutDraft ? editWorkoutDraft.date : (document.getElementById('editWorkoutDate')?.value || w.date);
+      w.durationSec = parseDurationToSeconds(editWorkoutDraft ? editWorkoutDraft.durationStr : (document.getElementById('editWorkoutDur')?.value || '0'));
+      w.notes = editWorkoutDraft ? editWorkoutDraft.notes : (document.getElementById('editWorkoutNotes')?.value || '');
 
+      const sourceExercises = editWorkoutDraft ? editWorkoutDraft.exercises : (w.exercises || []);
       let totalSets = 0;
       let totalVolume = 0;
-      (w.exercises || []).forEach((ex, exIdx) => {
-        (ex.sets || []).forEach((s, sIdx) => {
-          const wt = Number(document.getElementById(`editW_${exIdx}_${sIdx}_wt`)?.value) || 0;
-          const rp = Number(document.getElementById(`editW_${exIdx}_${sIdx}_rp`)?.value) || 0;
+      sourceExercises.forEach(ex => {
+        (ex.sets || []).forEach(s => {
+          const wt = Number(s.weight) || 0;
+          const rp = Number(s.reps) || 0;
           s.weight = wt;
           s.reps = rp;
           if (!s.isWarmup) {
@@ -4938,8 +5093,10 @@
           }
         });
       });
+      w.exercises = sourceExercises;
       w.totalSets = totalSets;
       w.totalVolume = Math.round(totalVolume);
+      editWorkoutDraft = null;
 
       closeModal();
       saveState();
