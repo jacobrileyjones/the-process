@@ -862,44 +862,39 @@
         }
         throw new Error(lastErrText || 'HTTP 400');
       } catch (e) {
-        state.cloudStatus = 'error';
-        updateCloudPillUI();
-        if (!silent) showToast(`Cloud push failed: ${e.message}`);
-        return false;
-      }
-    }
-
-    async function pullStateFromCloud(silent = true) {
-      const cfg = state.cloudConfig || {};
-      if (!cfg.url || !cfg.anonKey) {
-        if (!silent) showToast('Enter Supabase URL & Anon Key first.');
-        return false;
-      }
-      state.cloudStatus = 'syncing';
-      updateCloudPillUI();
-      try {
-        const cleanUrl = cfg.url.replace(/\/+$/, '');
-        const targetKey = cfg.profileKey || 'default';
-        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=25`, {
-          headers: {
-            'apikey': cfg.anonKey,
-            'Authorization': `Bearer ${cfg.anonKey}`
+        function parseMaybeJsonArray(val) {
+          if (Array.isArray(val)) return val;
+          if (typeof val === 'string') {
+            try {
+              const p = JSON.parse(val);
+              if (Array.isArray(p)) return p;
+            } catch (_) {}
           }
-        });
-        if (!res.ok) {
-          let errMsg = `HTTP ${res.status}`;
-          try {
-            const errJson = await res.json();
-            if (errJson.message) errMsg = errJson.message;
-          } catch (_) {}
-          throw new Error(errMsg);
+          return [];
         }
-        const rows = await res.json();
-        if (!Array.isArray(rows) || rows.length === 0) {
-          state.cloudStatus = 'synced';
-          updateCloudPillUI();
-          if (!silent) showToast('No saved cloud data found yet.');
-          return false;
+
+        function normalizeRemotePayload(rawObj) {
+          if (!rawObj || typeof rawObj !== 'object') return null;
+          const base = (rawObj.state && typeof rawObj.state === 'object' && !Array.isArray(rawObj.state))
+            ? { ...rawObj, ...rawObj.state }
+            : { ...rawObj };
+
+          const wArr = parseMaybeJsonArray(
+            base.workoutHistory ?? base.workouts ?? base.workout_history ?? base.liftingHistory ?? base.lifting_history
+          );
+          const cArr = parseMaybeJsonArray(
+            base.cardioHistory ?? base.cardio ?? base.cardio_history ?? base.cardioSaunaHistory ?? base.cardio_sauna_history
+          );
+          const bArr = parseMaybeJsonArray(
+            base.weightHistory ?? base.weights ?? base.weight_history ?? base.bodyWeightHistory ?? base.body_weight_history
+          );
+
+          return {
+            ...base,
+            workoutHistory: wArr,
+            cardioHistory: cArr,
+            weightHistory: bArr
+          };
         }
 
         function extractRemotePayload(row) {
@@ -909,17 +904,22 @@
             try { rawPayload = JSON.parse(rawPayload); } catch (_) { rawPayload = null; }
           }
           if (rawPayload && typeof rawPayload === 'object') {
-            return rawPayload;
+            return normalizeRemotePayload(rawPayload);
           }
           // Fallback if history arrays are stored as direct top-level columns
-          const wHist = row.workoutHistory || row.workout_history;
-          const cHist = row.cardioHistory || row.cardio_history;
-          const bHist = row.weightHistory || row.weight_history;
-          if (Array.isArray(wHist) || Array.isArray(cHist) || Array.isArray(bHist)) {
+          const normalizedRow = normalizeRemotePayload(row);
+          if (
+            normalizedRow &&
+            (normalizedRow.workoutHistory.length > 0 ||
+              normalizedRow.cardioHistory.length > 0 ||
+              normalizedRow.weightHistory.length > 0 ||
+              Array.isArray(normalizedRow.coachMessages))
+          ) {
             return {
-              workoutHistory: Array.isArray(wHist) ? wHist : [],
-              cardioHistory: Array.isArray(cHist) ? cHist : [],
-              weightHistory: Array.isArray(bHist) ? bHist : [],
+              workoutHistory: normalizedRow.workoutHistory,
+              cardioHistory: normalizedRow.cardioHistory,
+              weightHistory: normalizedRow.weightHistory,
+              coachMessages: Array.isArray(normalizedRow.coachMessages) ? normalizedRow.coachMessages : state.coachMessages,
               dayDrafts: row.dayDrafts || row.day_drafts || {},
               swapTargets: row.swapTargets || row.swap_targets || {},
               exerciseAliases: row.exerciseAliases || row.exercise_aliases || {}
@@ -988,6 +988,24 @@
           stopwatchStartedAt: null,
           cloudStatus: 'synced'
         };
+
+        // Jump calendar to most recent logged month if current calendar month has no entries
+        const allDates = [
+          ...(state.workoutHistory || []).map(w => w.date),
+          ...(state.cardioHistory || []).map(c => c.date)
+        ].filter(Boolean).sort();
+        if (allDates.length > 0) {
+          const curPrefix = `${state.calendarYear}-${String(state.calendarMonth + 1).padStart(2, '0')}`;
+          const hasInCurrentMonth = allDates.some(d => d.startsWith(curPrefix));
+          if (!hasInCurrentMonth) {
+            const latestParts = allDates[allDates.length - 1].split('-');
+            if (latestParts.length === 3) {
+              state.calendarYear = Number(latestParts[0]);
+              state.calendarMonth = Number(latestParts[1]) - 1;
+            }
+          }
+        }
+
         saveStateLocally(false);
         updateCloudPillUI();
         renderActiveTab();
