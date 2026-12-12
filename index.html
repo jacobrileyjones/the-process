@@ -3340,12 +3340,118 @@
       return streak;
     }
 
+    function getCardioPrSummary(typeId, filterPrefix = '') {
+      const meta = getCardioMeta(typeId);
+      const matching = (state.cardioLogs || [])
+        .filter(c => c.type === typeId && (!filterPrefix || normalizeDateKey(c.date).startsWith(filterPrefix)))
+        .sort((a, b) => (a.sortTs || 0) - (b.sortTs || 0));
+
+      let maxDurationSec = 0;
+      let maxDistance = 0;
+      let bestPaceVal = null;
+      let bestPaceLabel = '';
+      const points = [];
+
+      matching.forEach(c => {
+        const durSec = extractLegacyDurationSec(c);
+        const dist = Number(c.distance) || 0;
+        if (durSec > maxDurationSec) maxDurationSec = durSec;
+        if (dist > maxDistance) maxDistance = dist;
+
+        const paceStr = computeCardioPace(typeId, dist, durSec);
+        if (durSec > 0 && dist > 0 && meta.paceMode !== 'none') {
+          if (meta.paceMode === 'speed_mph') {
+            const mph = dist / (durSec / 3600);
+            if (bestPaceVal === null || mph > bestPaceVal) {
+              bestPaceVal = mph;
+              bestPaceLabel = paceStr;
+            }
+          } else if (meta.paceMode === 'floors_min') {
+            const fpm = dist / (durSec / 60);
+            if (bestPaceVal === null || fpm > bestPaceVal) {
+              bestPaceVal = fpm;
+              bestPaceLabel = paceStr;
+            }
+          } else {
+            const secPerUnit = durSec / dist;
+            if (bestPaceVal === null || secPerUnit < bestPaceVal) {
+              bestPaceVal = secPerUnit;
+              bestPaceLabel = paceStr;
+            }
+          }
+        }
+
+        points.push({
+          date: c.date,
+          value: meta.unitType === 'none' ? Math.round(durSec / 60) : (dist || Math.round(durSec / 60)),
+          durationSec: durSec,
+          distance: dist,
+          pace: paceStr
+        });
+      });
+
+      return {
+        meta,
+        sessionsCount: matching.length,
+        maxDurationSec,
+        maxDistance,
+        bestPaceLabel,
+        points
+      };
+    }
+
+    function openReviewCombineDuplicatesModal() {
+      const pairs = getDuplicateExerciseSuggestions();
+      if (pairs.length === 0) {
+        showToast('No duplicate exercise names detected.');
+        return;
+      }
+      const pair = pairs[0];
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <span class="badge-chip badge-sky">Review & Combine</span>
+          <button class="btn-secondary" onclick="closeModal()">Close</button>
+        </div>
+        <h3 class="text-base font-extrabold text-white mb-1">Combine Similar Exercises?</h3>
+        <p class="text-xs text-slate-300 mb-3">
+          Merge history and PRs for <strong>${escapeHtml(pair.a)}</strong> and <strong>${escapeHtml(pair.b)}</strong> into one unified lift?
+        </p>
+        <div class="space-y-2">
+          <button class="btn-primary w-full" onclick="mergeExerciseNames('${escapeHtml(pair.b).replace(/'/g, "\\'")}', '${escapeHtml(pair.a).replace(/'/g, "\\'")}'); closeModal(); renderProgressTab();">
+            Keep "${escapeHtml(pair.a)}"
+          </button>
+          <button class="btn-secondary w-full" onclick="mergeExerciseNames('${escapeHtml(pair.a).replace(/'/g, "\\'")}', '${escapeHtml(pair.b).replace(/'/g, "\\'")}'); closeModal(); renderProgressTab();">
+            Keep "${escapeHtml(pair.b)}"
+          </button>
+          <button class="btn-secondary w-full !text-slate-400" onclick="ignoreDuplicatePair('${escapeHtml(pair.pairKey).replace(/'/g, "\\'")}'); closeModal(); renderProgressTab();">
+            Keep Separate
+          </button>
+        </div>
+      `);
+    }
+
+    function stepPrTimeframe(delta) {
+      if (state.prTimeframe === 'year') {
+        state.prYear = (state.prYear || new Date().getFullYear()) + delta;
+      } else if (state.prTimeframe === 'month') {
+        let m = (state.prMonth ?? new Date().getMonth()) + delta;
+        let y = state.prYear || new Date().getFullYear();
+        if (m < 0) { m = 11; y -= 1; }
+        if (m > 11) { m = 0; y += 1; }
+        state.prMonth = m;
+        state.prYear = y;
+      }
+      renderProgressTab();
+    }
+
     function renderProgressTab() {
       const main = document.getElementById('appMain');
       const year = state.calendarYear;
       const month = state.calendarMonth;
       const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+      const monthNameUpper = new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long' }).toUpperCase();
       const monthLabel = new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
 
       const monthWorkouts = (state.history || []).filter(w => normalizeDateKey(w.date).startsWith(monthPrefix));
       const monthCardioAll = (state.cardioLogs || []).filter(c => normalizeDateKey(c.date).startsWith(monthPrefix));
@@ -3363,12 +3469,79 @@
       });
 
       const totalSaunaSec = monthSauna.reduce((acc, s) => acc + extractLegacyDurationSec(s), 0);
-      const streak = computeContinuousStreakDays();
-      const latestWeight = [...(state.weightLogs || [])].sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0))[0]?.weight;
+      const totalSaunaMin = Math.round(totalSaunaSec / 60);
 
+      let totalLiftingVolume = 0;
+      monthWorkouts.forEach(w => {
+        (w.exercises || []).forEach(ex => {
+          (ex.sets || []).forEach(s => {
+            if (!s.isWarmup) {
+              totalLiftingVolume += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+            }
+          });
+        });
+      });
+
+      const streak = computeContinuousStreakDays();
+      const sortedWeights = [...(state.weightLogs || [])].sort((a, b) => (b.sortTs || 0) - (a.sortTs || 0));
+      const latestWeightEntry = sortedWeights[0] || null;
+      const latestWeightDateShort = latestWeightEntry
+        ? new Date(normalizeDateKey(latestWeightEntry.date) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+        : '';
+
+      // Group monthly cardio by modality for split tiles
+      const cardioByModality = {};
+      monthCardioOnly.forEach(c => {
+        if (!cardioByModality[c.type]) {
+          cardioByModality[c.type] = { type: c.type, totalDist: 0, totalSec: 0, count: 0 };
+        }
+        cardioByModality[c.type].totalDist += Number(c.distance) || 0;
+        cardioByModality[c.type].totalSec += extractLegacyDurationSec(c);
+        cardioByModality[c.type].count += 1;
+      });
+      const activeModalities = Object.values(cardioByModality);
+
+      const cardioTilesHtml = activeModalities.map(mod => {
+        const meta = getCardioMeta(mod.type);
+        const primaryMetric = mod.totalDist > 0
+          ? formatCardioAmount(mod.type, Number(mod.totalDist.toFixed(2)))
+          : formatDurationMMSS(mod.totalSec);
+        const avgPace = computeCardioPace(mod.type, mod.totalDist, mod.totalSec);
+        const subMetric = [
+          mod.totalSec > 0 ? formatDurationMMSS(mod.totalSec) : '',
+          avgPace ? `Avg ${avgPace}` : `${mod.count} session${mod.count === 1 ? '' : 's'}`
+        ].filter(Boolean).join(' • ');
+
+        return `
+          <div class="stat-tile flex flex-col justify-between">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">${escapeHtml(mod.type)}</div>
+            <div class="text-lg font-extrabold text-white mt-1">${escapeHtml(primaryMetric || '0')}</div>
+            <div class="text-[11px] text-slate-400 mt-1">${escapeHtml(subMetric)}</div>
+          </div>
+        `;
+      }).join('');
+
+      const bodyWeightTileHtml = `
+        <div class="stat-tile flex flex-col justify-between">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">BODY WEIGHT</div>
+              <div class="text-lg font-extrabold text-white mt-1">${latestWeightEntry ? `${latestWeightEntry.weight} lbs` : '—'}</div>
+            </div>
+            <button type="button"
+                    class="w-10 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sm"
+                    title="Log Body Weight & View Graph"
+                    onclick="openLogBodyWeightModal()">📈</button>
+          </div>
+          <div class="text-[11px] text-slate-400 mt-1">
+            ${latestWeightEntry ? `${latestWeightDateShort} • Graph` : 'Tap 📈 to log'}
+          </div>
+        </div>
+      `;
+
+      // Calendar Grid
       const firstDow = new Date(year, month, 1).getDay();
-      const daysInMonth = new Date(year, month + 1, 0).getDate();
-      let cellsHtml = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="cal-dow">${d}</div>`).join('');
+      let cellsHtml = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map(d => `<div class="cal-dow">${d}</div>`).join('');
       for (let i = 0; i < firstDow; i++) {
         cellsHtml += `<div class="cal-cell empty"></div>`;
       }
@@ -3390,12 +3563,93 @@
         `;
       }
 
+      // PRs & History Sparklines setup
       const loggedExercises = getAllLoggedExerciseNames();
       if (!state.selectedPrExercise && loggedExercises.length > 0) {
         state.selectedPrExercise = loggedExercises[0];
       }
-      const prSummary = state.selectedPrExercise ? getExercisePrSummary(state.selectedPrExercise) : null;
+      const loggedCardioTypes = Array.from(new Set((state.cardioLogs || []).map(c => c.type)));
+      if (!state.selectedPrCardioType && loggedCardioTypes.length > 0) {
+        state.selectedPrCardioType = loggedCardioTypes[0];
+      }
 
+      const dupSuggestions = getDuplicateExerciseSuggestions();
+      const tfMode = state.prTimeframe || 'lifetime';
+      const prYr = state.prYear || new Date().getFullYear();
+      const prMo = state.prMonth ?? new Date().getMonth();
+      const prFilterPrefix = tfMode === 'year'
+        ? `${prYr}-`
+        : tfMode === 'month'
+          ? `${prYr}-${String(prMo + 1).padStart(2, '0')}-`
+          : '';
+      const prPeriodLabel = tfMode === 'year'
+        ? String(prYr)
+        : tfMode === 'month'
+          ? new Date(prYr, prMo, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+          : '';
+
+      let prBodyHtml = '';
+      if ((state.prTabMode || 'lifting') === 'lifting') {
+        const prSummary = state.selectedPrExercise ? getExercisePrSummary(state.selectedPrExercise) : null;
+        const filteredPts = prSummary
+          ? prSummary.points.filter(p => !prFilterPrefix || normalizeDateKey(p.date).startsWith(prFilterPrefix))
+          : [];
+        const bestWt = filteredPts.reduce((m, p) => Math.max(m, p.weight), 0);
+        const best1rm = filteredPts.reduce((m, p) => Math.max(m, p.est1RM), 0);
+
+        prBodyHtml = `
+          ${dupSuggestions.length > 0 ? `
+            <button type="button" class="btn-secondary w-full !border-sky-400/40 !text-sky-300 text-xs" onclick="openReviewCombineDuplicatesModal()">
+              🔗 Review & Combine (${dupSuggestions.length} similar lift${dupSuggestions.length === 1 ? '' : 's'})
+            </button>
+          ` : ''}
+          <select class="select-input" onchange="state.selectedPrExercise = this.value; renderProgressTab();">
+            ${loggedExercises.map(n => `<option value="${escapeHtml(n)}" ${n === state.selectedPrExercise ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+          </select>
+          ${prSummary ? `
+            <div class="grid grid-cols-2 gap-2">
+              <div class="stat-tile">
+                <div class="text-[11px] text-slate-400">Best Weight</div>
+                <div class="text-base font-extrabold text-emerald-400">${bestWt > 0 ? `${bestWt} lbs` : '—'}</div>
+              </div>
+              <div class="stat-tile">
+                <div class="text-[11px] text-slate-400">Est. 1RM</div>
+                <div class="text-base font-extrabold text-white">${best1rm > 0 ? `${best1rm} lbs` : '—'}</div>
+              </div>
+            </div>
+            ${buildSvgSparkline(filteredPts.map(p => p.weight), '#10b981')}
+          ` : '<p class="text-xs text-slate-400">Log workouts to view lift PR curves.</p>'}
+        `;
+      } else {
+        const cPr = state.selectedPrCardioType ? getCardioPrSummary(state.selectedPrCardioType, prFilterPrefix) : null;
+        const isSaunaPr = state.selectedPrCardioType === 'Sauna';
+        prBodyHtml = `
+          <select class="select-input" onchange="state.selectedPrCardioType = this.value; renderProgressTab();">
+            ${loggedCardioTypes.map(t => `<option value="${escapeHtml(t)}" ${t === state.selectedPrCardioType ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+          </select>
+          ${cPr ? `
+            <div class="grid grid-cols-2 gap-2">
+              <div class="stat-tile">
+                <div class="text-[11px] text-slate-400">${isSaunaPr ? 'Longest Session' : 'Longest Distance'}</div>
+                <div class="text-base font-extrabold ${isSaunaPr ? 'text-amber-400' : 'text-sky-400'}">
+                  ${isSaunaPr
+                    ? (cPr.maxDurationSec > 0 ? formatDurationMMSS(cPr.maxDurationSec) : '—')
+                    : (cPr.maxDistance > 0 ? formatCardioAmount(state.selectedPrCardioType, cPr.maxDistance) : '—')}
+                </div>
+              </div>
+              <div class="stat-tile">
+                <div class="text-[11px] text-slate-400">${isSaunaPr ? 'Sessions' : 'Fastest Pace / Speed'}</div>
+                <div class="text-base font-extrabold text-white">
+                  ${isSaunaPr ? `${cPr.sessionsCount}` : (cPr.bestPaceLabel || (cPr.maxDurationSec > 0 ? formatDurationMMSS(cPr.maxDurationSec) : '—'))}
+                </div>
+              </div>
+            </div>
+            ${buildSvgSparkline(cPr.points.map(p => p.value), isSaunaPr ? '#f59e0b' : '#38bdf8')}
+          ` : '<p class="text-xs text-slate-400">Log Cardio or Sauna sessions to view trends.</p>'}
+        `;
+      }
+
+      // Month-Scoped Timeline
       const timelineItems = [
         ...monthWorkouts.map(w => ({ kind: 'workout', sortTs: w.sortTs || 0, date: normalizeDateKey(w.date), item: w })),
         ...monthCardioAll.map(c => ({ kind: 'cardio', sortTs: c.sortTs || 0, date: normalizeDateKey(c.date), item: c }))
@@ -3408,6 +3662,7 @@
         : timelineItems.map(entry => {
             if (entry.kind === 'workout') {
               const w = entry.item;
+              const notesId = `notes-w-${w.id}`;
               return `
                 <div class="card">
                   <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
@@ -3416,8 +3671,10 @@
                   </div>
                   <div class="text-base font-extrabold text-white">${escapeHtml(w.workoutTitle)}</div>
                   <div class="text-xs text-slate-300 mt-1">Duration: <strong>${escapeHtml(w.duration)}</strong> • ${(w.exercises || []).length} exercises</div>
+                  ${w.notes ? `<div id="${notesId}" class="hidden coach-note-box !mt-2 text-xs">${escapeHtml(w.notes)}</div>` : ''}
                   <div class="flex flex-wrap gap-2 mt-3">
                     <button type="button" class="btn-secondary text-xs" onclick="openLoggedWorkoutPreviewModal('${w.id}')">View Sets</button>
+                    ${w.notes ? `<button type="button" class="btn-secondary text-xs" onclick="const el=document.getElementById('${notesId}'); const hidden=el.classList.toggle('hidden'); this.textContent=hidden?'View Notes':'Hide Notes';">View Notes</button>` : ''}
                     <button type="button" class="btn-secondary text-xs" onclick="openEditWorkoutModal('${w.id}')">✏️ Edit</button>
                     <button type="button" class="btn-danger text-xs" onclick="confirmDeleteWorkout('${w.id}')">Delete</button>
                   </div>
@@ -3428,6 +3685,7 @@
               const durSec = extractLegacyDurationSec(c);
               const amtText = formatCardioAmount(c.type, c.distance);
               const paceText = computeCardioPace(c.type, c.distance, durSec);
+              const notesId = `notes-c-${c.id}`;
               return `
                 <div class="card">
                   <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
@@ -3440,7 +3698,9 @@
                     ${amtText ? ` • Distance: <strong>${amtText}</strong>` : ''}
                     ${paceText ? ` • Pace: <strong class="text-sky-300">${paceText}</strong>` : ''}
                   </div>
+                  ${c.notes ? `<div id="${notesId}" class="hidden coach-note-box !mt-2 text-xs">${escapeHtml(c.notes)}</div>` : ''}
                   <div class="flex flex-wrap gap-2 mt-3">
+                    ${c.notes ? `<button type="button" class="btn-secondary text-xs" onclick="const el=document.getElementById('${notesId}'); const hidden=el.classList.toggle('hidden'); this.textContent=hidden?'View Notes':'Hide Notes';">View Notes</button>` : ''}
                     <button type="button" class="btn-secondary text-xs" onclick="openEditCardioModal('${c.id}')">✏️ Edit</button>
                     <button type="button" class="btn-danger text-xs" onclick="confirmDeleteCardio('${c.id}')">Delete</button>
                   </div>
@@ -3450,43 +3710,83 @@
           }).join('');
 
       main.innerHTML = `
-        <!-- Collapsible Monthly Summary -->
-        <div class="card">
-          <div class="flex items-center justify-between">
-            <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-200">
-              <span>🔥 ${streak}d</span>
-              <span>📅 ${allActiveDays.size}</span>
-              <span>⭐ ${tripleDaysCount}</span>
-              <span>🏃 ${monthCardioOnly.length}</span>
-              <span>🌡️ ${formatDurationMMSS(totalSaunaSec)}</span>
-              ${latestWeight ? `<span>⚖️ ${latestWeight}lb</span>` : ''}
+        <!-- Monthly Summary Dashboard Card -->
+        <div class="card space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">${monthNameUpper} SUMMARY</div>
+            <span class="badge-chip">🔥 ${streak} Day${streak === 1 ? '' : 's'} in a Row</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div class="stat-tile">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">ACTIVE DAYS</div>
+              <div class="text-base font-extrabold text-white mt-1">${allActiveDays.size} <span class="text-xs font-semibold text-slate-400">/ ${daysInMonth}</span></div>
             </div>
-            <button type="button" class="btn-secondary !py-1 !px-2.5 text-xs"
-                    onclick="state.summarySectionOpen = !state.summarySectionOpen; saveState(true); renderProgressTab();">
-              ${state.summarySectionOpen ? 'Hide' : 'Details'}
+            <div class="stat-tile">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">ALL-3 DAYS</div>
+              <div class="text-base font-extrabold text-white mt-1">${tripleDaysCount} <span class="text-xs font-semibold text-slate-400">days</span></div>
+            </div>
+            <div class="stat-tile">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">SAUNA TIME</div>
+              <div class="text-base font-extrabold text-white mt-1">${totalSaunaMin} <span class="text-xs font-semibold text-slate-400">min</span></div>
+            </div>
+          </div>
+
+          <div class="stat-tile flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">MONTHLY LIFTING</div>
+              <div class="text-base font-extrabold text-white mt-1">
+                ${monthWorkouts.length} Session${monthWorkouts.length === 1 ? '' : 's'} • ${totalLiftingVolume.toLocaleString()} lbs
+              </div>
+            </div>
+            <span class="text-2xl">🏋️</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            ${cardioTilesHtml}
+            ${bodyWeightTileHtml}
+          </div>
+        </div>
+
+        <!-- PRs & History Sparklines Card -->
+        <div class="card">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">PRS & HISTORY SPARKLINES</div>
+              <div class="text-xs text-slate-400 mt-0.5">Lifting, Cardio & Sauna records + session trends</div>
+            </div>
+            <button type="button" class="btn-secondary !py-1.5 !px-3 text-xs"
+                    onclick="state.prSectionOpen = !state.prSectionOpen; saveState(true); renderProgressTab();">
+              ${state.prSectionOpen ? 'Hide' : 'View'}
             </button>
           </div>
-          ${state.summarySectionOpen ? `
-            <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-700/60">
-              <div class="stat-tile">
-                <div class="text-[11px] text-slate-400">Active Days</div>
-                <div class="text-base font-extrabold text-white">${allActiveDays.size} days</div>
+
+          ${state.prSectionOpen ? `
+            <div class="mt-3 pt-3 border-t border-slate-700/60 space-y-2.5">
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" class="btn-secondary w-full ${(state.prTabMode || 'lifting') === 'lifting' ? '!border-emerald-400 !text-emerald-300' : ''}"
+                        onclick="state.prTabMode='lifting'; renderProgressTab();">🏋️ Lifting</button>
+                <button type="button" class="btn-secondary w-full ${state.prTabMode === 'cardio' ? '!border-sky-400 !text-sky-300' : ''}"
+                        onclick="state.prTabMode='cardio'; renderProgressTab();">🏃 Cardio & Sauna</button>
               </div>
-              <div class="stat-tile">
-                <div class="text-[11px] text-slate-400">All-3 Triple Days</div>
-                <div class="text-base font-extrabold text-emerald-400">${tripleDaysCount} days</div>
-              </div>
-              <div class="stat-tile">
-                <div class="text-[11px] text-slate-400">Lifting Sessions</div>
-                <div class="text-base font-extrabold text-white">${monthWorkouts.length}</div>
-              </div>
-              <div class="stat-tile">
-                <div class="text-[11px] text-slate-400">Body Weight</div>
-                <div class="flex items-center justify-between">
-                  <span class="text-base font-extrabold text-sky-300">${latestWeight ? `${latestWeight} lb` : '—'}</span>
-                  <button type="button" class="text-xs font-bold text-emerald-400" onclick="openLogBodyWeightModal()">+ Log</button>
+
+              <div class="flex items-center justify-between gap-1.5">
+                <div class="flex gap-1">
+                  ${['lifetime', 'year', 'month'].map(tf => `
+                    <button type="button" class="btn-secondary !py-1 !px-2 text-[11px] capitalize ${tfMode === tf ? '!border-emerald-400 !text-emerald-300' : ''}"
+                            onclick="state.prTimeframe='${tf}'; renderProgressTab();">${tf}</button>
+                  `).join('')}
                 </div>
+                ${tfMode !== 'lifetime' ? `
+                  <div class="inline-flex items-center gap-1 bg-slate-900 border border-slate-700/60 rounded-lg px-2 py-0.5 text-xs">
+                    <button type="button" class="font-bold text-slate-300 px-1" onclick="stepPrTimeframe(-1)">‹</button>
+                    <span class="font-bold text-white">${prPeriodLabel}</span>
+                    <button type="button" class="font-bold text-slate-300 px-1" onclick="stepPrTimeframe(1)">›</button>
+                  </div>
+                ` : ''}
               </div>
+
+              ${prBodyHtml}
             </div>
           ` : ''}
         </div>
@@ -3494,9 +3794,9 @@
         <!-- Monthly 3-Dot Calendar -->
         <div class="card">
           <div class="flex items-center justify-between mb-2">
-            <button type="button" class="btn-secondary !px-2.5" onclick="stepCalendarMonth(-1)">‹</button>
-            <div class="text-sm font-extrabold text-white">${monthLabel}</div>
-            <button type="button" class="btn-secondary !px-2.5" onclick="stepCalendarMonth(1)">›</button>
+            <button type="button" class="btn-secondary !px-3" onclick="stepCalendarMonth(-1)">‹</button>
+            <div class="text-base font-extrabold text-white">${monthLabel}</div>
+            <button type="button" class="btn-secondary !px-3" onclick="stepCalendarMonth(1)">›</button>
           </div>
           <div class="cal-grid">${cellsHtml}</div>
           <div class="flex items-center justify-between mt-3 pt-2 border-t border-slate-800 text-[11px] text-slate-400">
@@ -3507,37 +3807,6 @@
             </div>
             ${state.selectedCalendarDate ? `<button class="text-emerald-400 font-bold" onclick="state.selectedCalendarDate=null; renderProgressTab();">Show All</button>` : ''}
           </div>
-        </div>
-
-        <!-- PRs & History Sparklines (Directly below Calendar) -->
-        <div class="card">
-          <div class="flex items-center justify-between">
-            <div class="text-sm font-extrabold text-white">📈 PRs & History Sparklines</div>
-            <button type="button" class="btn-secondary !py-1 !px-2.5 text-xs"
-                    onclick="state.prSectionOpen = !state.prSectionOpen; saveState(true); renderProgressTab();">
-              ${state.prSectionOpen ? 'Hide' : 'Open'}
-            </button>
-          </div>
-          ${state.prSectionOpen ? `
-            <div class="mt-3 pt-3 border-t border-slate-700/60 space-y-3">
-              <select class="select-input" onchange="state.selectedPrExercise = this.value; renderProgressTab();">
-                ${loggedExercises.map(n => `<option value="${escapeHtml(n)}" ${n === state.selectedPrExercise ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
-              </select>
-              ${prSummary ? `
-                <div class="grid grid-cols-2 gap-2">
-                  <div class="stat-tile">
-                    <div class="text-[11px] text-slate-400">All-Time Best</div>
-                    <div class="text-base font-extrabold text-emerald-400">${prSummary.maxWeight} lbs</div>
-                  </div>
-                  <div class="stat-tile">
-                    <div class="text-[11px] text-slate-400">Est. 1RM</div>
-                    <div class="text-base font-extrabold text-white">${prSummary.best1RM} lbs</div>
-                  </div>
-                </div>
-                ${buildSvgSparkline(prSummary.points.map(p => p.weight), '#10b981')}
-              ` : '<p class="text-xs text-slate-400">Log workouts to view lift PR curves.</p>'}
-            </div>
-          ` : ''}
         </div>
 
         <!-- Month-Scoped Chronological Timeline -->
