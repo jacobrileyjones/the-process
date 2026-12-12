@@ -928,6 +928,42 @@
           return val;
         }
 
+        function normalizeCardioItem(raw, idx = 0) {
+          if (!raw || typeof raw !== 'object') return null;
+          const mod = String(raw.modality || raw.type || raw.activity || raw.category || raw.name || '').trim();
+          if (!mod) return null;
+          let durSec = Number(raw.durationSec ?? raw.duration_sec ?? raw.seconds ?? 0);
+          if (!durSec && raw.duration !== undefined) {
+            durSec = typeof raw.duration === 'string' && raw.duration.includes(':')
+              ? parseDurationToSeconds(raw.duration)
+              : Number(raw.duration) > 180 ? Number(raw.duration) : Math.round(Number(raw.duration) * 60);
+          }
+          if (!durSec && (raw.durationMin !== undefined || raw.minutes !== undefined)) {
+            durSec = Math.round(Number(raw.durationMin ?? raw.minutes) * 60);
+          }
+          const isSauna = Boolean(raw.isSauna) || mod.toLowerCase().includes('sauna');
+          const modCfg = CARDIO_MODALITIES[mod] || { unit: isSauna ? '' : 'mi', hasDistance: !isSauna };
+          const dist = Number(raw.distance ?? raw.miles ?? raw.meters ?? raw.floors ?? 0) || 0;
+          const unit = raw.unit || modCfg.unit || '';
+          return {
+            id: raw.id || `c_rec_${Date.now()}_${idx}`,
+            modality: mod,
+            isSauna,
+            date: raw.date || getTodayISO(),
+            timestamp: raw.timestamp || '',
+            durationSec: durSec || 0,
+            distance: dist,
+            unit,
+            paceText: raw.paceText || computeCardioPaceText(mod, durSec, dist),
+            notes: raw.notes || ''
+          };
+        }
+
+        function normalizeCardioList(arr) {
+          if (!Array.isArray(arr)) return [];
+          return arr.map((item, i) => normalizeCardioItem(item, i)).filter(Boolean);
+        }
+
         // Deep recursive finder for workoutHistory, cardioHistory, weightHistory & coachMessages
         function deepExtractHistories(rootObj) {
           const found = {
@@ -951,8 +987,13 @@
                 const sample = node[0];
                 if (Array.isArray(sample.exercises) && (sample.date || sample.title)) {
                   if (node.length > found.workoutHistory.length) found.workoutHistory = node;
-                } else if (sample.modality && (sample.durationSec !== undefined || sample.date)) {
-                  if (node.length > found.cardioHistory.length) found.cardioHistory = node;
+                } else if (
+                  (sample.modality || sample.type || sample.activity || sample.isSauna !== undefined) &&
+                  !Array.isArray(sample.exercises) &&
+                  (sample.durationSec !== undefined || sample.duration !== undefined || sample.durationMin !== undefined || sample.minutes !== undefined || sample.date)
+                ) {
+                  const norm = normalizeCardioList(node);
+                  if (norm.length > found.cardioHistory.length) found.cardioHistory = norm;
                 } else if (sample.weight !== undefined && sample.date && !sample.exercises) {
                   if (node.length > found.weightHistory.length) found.weightHistory = node;
                 } else if (sample.role && sample.text !== undefined) {
@@ -968,10 +1009,13 @@
               const arr = parseMaybeJson(node[k]);
               if (Array.isArray(arr) && arr.length > found.workoutHistory.length) found.workoutHistory = arr;
             }
-            const cKeys = ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory', 'cardio_sauna_history'];
+            const cKeys = ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory', 'cardio_sauna_history', 'cardioLogs', 'cardio_logs', 'saunaHistory', 'sauna_history', 'cardioSessions', 'conditioningHistory'];
             for (const k of cKeys) {
               const arr = parseMaybeJson(node[k]);
-              if (Array.isArray(arr) && arr.length > found.cardioHistory.length) found.cardioHistory = arr;
+              if (Array.isArray(arr)) {
+                const norm = normalizeCardioList(arr);
+                if (norm.length > found.cardioHistory.length) found.cardioHistory = norm;
+              }
             }
             const bKeys = ['weightHistory', 'weights', 'weight_history', 'bodyWeightHistory', 'body_weight_history'];
             for (const k of bKeys) {
@@ -1192,6 +1236,37 @@
         return v;
       }
 
+      function normCardioEntry(raw, idx = 0) {
+        if (!raw || typeof raw !== 'object') return null;
+        const mod = String(raw.modality || raw.type || raw.activity || raw.category || raw.name || '').trim();
+        if (!mod) return null;
+        let durSec = Number(raw.durationSec ?? raw.duration_sec ?? raw.seconds ?? 0);
+        if (!durSec && raw.duration !== undefined) {
+          durSec = typeof raw.duration === 'string' && raw.duration.includes(':')
+            ? parseDurationToSeconds(raw.duration)
+            : Number(raw.duration) > 180 ? Number(raw.duration) : Math.round(Number(raw.duration) * 60);
+        }
+        if (!durSec && (raw.durationMin !== undefined || raw.minutes !== undefined)) {
+          durSec = Math.round(Number(raw.durationMin ?? raw.minutes) * 60);
+        }
+        const isSauna = Boolean(raw.isSauna) || mod.toLowerCase().includes('sauna');
+        const modCfg = CARDIO_MODALITIES[mod] || { unit: isSauna ? '' : 'mi', hasDistance: !isSauna };
+        const dist = Number(raw.distance ?? raw.miles ?? raw.meters ?? raw.floors ?? 0) || 0;
+        const unit = raw.unit || modCfg.unit || '';
+        return {
+          id: raw.id || `c_rec_${Date.now()}_${idx}`,
+          modality: mod,
+          isSauna,
+          date: raw.date || getTodayISO(),
+          timestamp: raw.timestamp || '',
+          durationSec: durSec || 0,
+          distance: dist,
+          unit,
+          paceText: raw.paceText || computeCardioPaceText(mod, durSec, dist),
+          notes: raw.notes || ''
+        };
+      }
+
       function extractFromAny(root) {
         const out = { workoutHistory: [], cardioHistory: [], weightHistory: [], coachMessages: [], dayDrafts: null, swapTargets: null, exerciseAliases: null };
         const seen = new Set();
@@ -1204,8 +1279,13 @@
               const s = n[0];
               if (Array.isArray(s.exercises) && (s.date || s.title)) {
                 if (n.length > out.workoutHistory.length) out.workoutHistory = n;
-              } else if (s.modality && (s.durationSec !== undefined || s.date)) {
-                if (n.length > out.cardioHistory.length) out.cardioHistory = n;
+              } else if (
+                (s.modality || s.type || s.activity || s.isSauna !== undefined) &&
+                !Array.isArray(s.exercises) &&
+                (s.durationSec !== undefined || s.duration !== undefined || s.durationMin !== undefined || s.minutes !== undefined || s.date)
+              ) {
+                const norm = n.map((item, i) => normCardioEntry(item, i)).filter(Boolean);
+                if (norm.length > out.cardioHistory.length) out.cardioHistory = norm;
               } else if (s.weight !== undefined && s.date && !s.exercises) {
                 if (n.length > out.weightHistory.length) out.weightHistory = n;
               } else if (s.role && s.text !== undefined) {
@@ -1219,9 +1299,12 @@
             const arr = parseJsonSafe(n[k]);
             if (Array.isArray(arr) && arr.length > out.workoutHistory.length) out.workoutHistory = arr;
           }
-          for (const k of ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory']) {
+          for (const k of ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory', 'cardioLogs', 'cardio_logs', 'saunaHistory', 'sauna_history', 'cardioSessions', 'conditioningHistory']) {
             const arr = parseJsonSafe(n[k]);
-            if (Array.isArray(arr) && arr.length > out.cardioHistory.length) out.cardioHistory = arr;
+            if (Array.isArray(arr)) {
+              const norm = arr.map((item, i) => normCardioEntry(item, i)).filter(Boolean);
+              if (norm.length > out.cardioHistory.length) out.cardioHistory = norm;
+            }
           }
           for (const k of ['weightHistory', 'weights', 'weight_history', 'bodyWeightHistory']) {
             const arr = parseJsonSafe(n[k]);
