@@ -39,7 +39,6 @@
       flex-direction: column;
       background: radial-gradient(circle at top center, #111d30 0%, #070b12 58%);
       padding-top: env(safe-area-inset-top);
-      padding-bottom: env(safe-area-inset-bottom);
     }
     .app-header {
       flex-shrink: 0;
@@ -134,6 +133,8 @@
     }
     .input-dark {
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       background: #09101b;
       border: 1px solid rgba(148, 163, 184, 0.22);
       color: #f8fafc;
@@ -141,6 +142,10 @@
       padding: 8px 10px;
       font-size: 14px;
       outline: none;
+    }
+    input[type="date"].input-dark {
+      -webkit-appearance: none;
+      appearance: none;
     }
     .input-dark:focus {
       border-color: #10b981;
@@ -1887,11 +1892,11 @@
             </div>
 
             <div class="grid grid-cols-2 gap-2">
-              <div>
+              <div class="min-w-0">
                 <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
                 <input type="date" class="input-dark" value="${escapeHtml(draft.date)}" onchange="updateCardioDraftField('date', this.value)" />
               </div>
-              <div>
+              <div class="min-w-0">
                 <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
                 <input type="text" inputmode="text" class="input-dark font-bold" placeholder="20:00"
                   value="${escapeHtml(draft.durationStr)}" oninput="updateCardioDraftField('durationStr', this.value, true)" />
@@ -2598,8 +2603,12 @@
           ${spark || '<span class="text-xs text-slate-500">Log 2+ entries for trend</span>'}
         </div>
         <div class="grid grid-cols-2 gap-2 mb-3">
-          <input id="bwDateInput" type="date" class="input-dark text-xs" value="${getTodayISO()}" />
-          <input id="bwValInput" type="number" step="any" inputmode="decimal" class="input-dark text-xs font-bold" placeholder="Weight (lbs)" />
+          <div class="min-w-0">
+            <input id="bwDateInput" type="date" class="input-dark text-xs" value="${getTodayISO()}" />
+          </div>
+          <div class="min-w-0">
+            <input id="bwValInput" type="number" step="any" inputmode="decimal" class="input-dark text-xs font-bold" placeholder="Weight (lbs)" />
+          </div>
         </div>
         <button onclick="saveBodyWeightEntry()" class="btn-primary w-full mb-3">+ Log Body Weight</button>
         <div class="space-y-1.5">${rowsHtml}</div>
@@ -2697,11 +2706,11 @@
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
         <div class="grid grid-cols-2 gap-2 mb-2.5 text-xs">
-          <div>
+          <div class="min-w-0">
             <label class="block text-slate-400 font-bold mb-1">Date</label>
             <input type="date" class="input-dark text-xs" value="${escapeHtml(w.date)}" onchange="activeEditWorkoutClone.date = this.value" />
           </div>
-          <div>
+          <div class="min-w-0">
             <label class="block text-slate-400 font-bold mb-1">Title</label>
             <input type="text" class="input-dark text-xs" value="${escapeHtml(w.title || '')}" onchange="activeEditWorkoutClone.title = this.value" />
           </div>
@@ -2779,11 +2788,11 @@
             <select id="editCardioMod" class="input-dark">${modOpts}</select>
           </div>
           <div class="grid grid-cols-2 gap-2">
-            <div>
+            <div class="min-w-0">
               <label class="block text-slate-400 font-bold mb-1">Date</label>
               <input id="editCardioDate" type="date" class="input-dark" value="${escapeHtml(entry.date)}" />
             </div>
-            <div>
+            <div class="min-w-0">
               <label class="block text-slate-400 font-bold mb-1">Duration (MM:SS)</label>
               <input id="editCardioDur" type="text" inputmode="text" class="input-dark" value="${formatSecondsMMSS(entry.durationSec)}" />
             </div>
