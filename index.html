@@ -901,10 +901,63 @@
           if (!silent) showToast('No saved cloud data found yet.');
           return false;
         }
-        const matchedRow =
-          rows.find(r => String(r.profile_key ?? r.id ?? r.key ?? '') === String(targetKey)) ||
-          rows[0];
-        const remote = matchedRow?.state_json || matchedRow?.data || matchedRow?.payload || matchedRow?.state || null;
+
+        function extractRemotePayload(row) {
+          if (!row || typeof row !== 'object') return null;
+          let rawPayload = row.state_json ?? row.data ?? row.payload ?? row.state ?? null;
+          if (typeof rawPayload === 'string') {
+            try { rawPayload = JSON.parse(rawPayload); } catch (_) { rawPayload = null; }
+          }
+          if (rawPayload && typeof rawPayload === 'object') {
+            return rawPayload;
+          }
+          // Fallback if history arrays are stored as direct top-level columns
+          const wHist = row.workoutHistory || row.workout_history;
+          const cHist = row.cardioHistory || row.cardio_history;
+          const bHist = row.weightHistory || row.weight_history;
+          if (Array.isArray(wHist) || Array.isArray(cHist) || Array.isArray(bHist)) {
+            return {
+              workoutHistory: Array.isArray(wHist) ? wHist : [],
+              cardioHistory: Array.isArray(cHist) ? cHist : [],
+              weightHistory: Array.isArray(bHist) ? bHist : [],
+              dayDrafts: row.dayDrafts || row.day_drafts || {},
+              swapTargets: row.swapTargets || row.swap_targets || {},
+              exerciseAliases: row.exerciseAliases || row.exercise_aliases || {}
+            };
+          }
+          return null;
+        }
+
+        function payloadHasHistory(p) {
+          if (!p || typeof p !== 'object') return false;
+          return (
+            (Array.isArray(p.workoutHistory) && p.workoutHistory.length > 0) ||
+            (Array.isArray(p.cardioHistory) && p.cardioHistory.length > 0) ||
+            (Array.isArray(p.weightHistory) && p.weightHistory.length > 0)
+          );
+        }
+
+        const keyMatches = rows.filter(r => String(r.profile_key ?? r.id ?? r.key ?? '').trim() === String(targetKey).trim());
+        const candidateRows = keyMatches.length > 0 ? keyMatches : rows;
+        let remote = null;
+        for (const r of candidateRows) {
+          const parsed = extractRemotePayload(r);
+          if (payloadHasHistory(parsed)) {
+            remote = parsed;
+            break;
+          }
+          if (!remote && parsed) remote = parsed;
+        }
+        // If matched profile row had empty arrays, check any other row that holds populated history
+        if (!payloadHasHistory(remote)) {
+          for (const r of rows) {
+            const parsed = extractRemotePayload(r);
+            if (payloadHasHistory(parsed)) {
+              remote = parsed;
+              break;
+            }
+          }
+        }
 
         if (!remote || typeof remote !== 'object') {
           state.cloudStatus = 'synced';
@@ -914,10 +967,7 @@
         }
 
         // Empty-Cloud Wipe Protection: never overwrite populated local history with an empty cloud object
-        const remoteHasHistory =
-          (Array.isArray(remote.workoutHistory) && remote.workoutHistory.length > 0) ||
-          (Array.isArray(remote.cardioHistory) && remote.cardioHistory.length > 0) ||
-          (Array.isArray(remote.weightHistory) && remote.weightHistory.length > 0);
+        const remoteHasHistory = payloadHasHistory(remote);
         const localHasHistory =
           state.workoutHistory.length > 0 ||
           state.cardioHistory.length > 0 ||
@@ -941,7 +991,11 @@
         saveStateLocally(false);
         updateCloudPillUI();
         renderActiveTab();
-        if (!silent) showToast('Pulled latest workout & progress data from Cloud!');
+        if (!silent) {
+          const wCount = Array.isArray(state.workoutHistory) ? state.workoutHistory.length : 0;
+          const cCount = Array.isArray(state.cardioHistory) ? state.cardioHistory.length : 0;
+          showToast(`Pulled ${wCount} workouts & ${cCount} cardio/sauna logs!`);
+        }
         return true;
       } catch (e) {
         state.cloudStatus = 'error';
