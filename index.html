@@ -831,6 +831,30 @@
           'Prefer': 'resolution=merge-duplicates,return=representation'
         };
 
+        // Empty-Local Wipe Protection on Push: never overwrite a populated cloud row with empty local arrays
+        const localHasHistory =
+          (Array.isArray(state.workoutHistory) && state.workoutHistory.length > 0) ||
+          (Array.isArray(state.cardioHistory) && state.cardioHistory.length > 0) ||
+          (Array.isArray(state.weightHistory) && state.weightHistory.length > 0);
+
+        if (!localHasHistory) {
+          try {
+            const checkRes = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=10`, {
+              headers: { 'apikey': cfg.anonKey, 'Authorization': `Bearer ${cfg.anonKey}` }
+            });
+            if (checkRes.ok) {
+              const existingRows = await checkRes.json();
+              const hasRemoteData = Array.isArray(existingRows) && existingRows.some(r => JSON.stringify(r).includes('"exercises"') || JSON.stringify(r).includes('"modality"'));
+              if (hasRemoteData) {
+                state.cloudStatus = 'synced';
+                updateCloudPillUI();
+                if (!silent) showToast('Protected cloud history: pull your cloud data before pushing empty local state.');
+                return false;
+              }
+            }
+          } catch (_) {}
+        }
+
         // Try primary schema (profile_key + state_json), then fallback schemas (id + data / payload / state)
         const candidates = [
           { conflict: 'profile_key', body: { profile_key: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
@@ -876,12 +900,14 @@
       updateCloudPillUI();
       try {
         const cleanUrl = cfg.url.replace(/\/+$/, '');
-        const targetKey = cfg.profileKey || 'default';
-        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=25`, {
-          headers: {
-            'apikey': cfg.anonKey,
-            'Authorization': `Bearer ${cfg.anonKey}`
-          }
+        const targetKey = String(cfg.profileKey || 'default').trim();
+        const reqHeaders = {
+          'apikey': cfg.anonKey,
+          'Authorization': `Bearer ${cfg.anonKey}`
+        };
+
+        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=50`, {
+          headers: reqHeaders
         });
         if (!res.ok) {
           let errMsg = `HTTP ${res.status}`;
@@ -892,123 +918,176 @@
           throw new Error(errMsg);
         }
         const rows = await res.json();
-        if (!Array.isArray(rows) || rows.length === 0) {
-          state.cloudStatus = 'synced';
-          updateCloudPillUI();
-          if (!silent) showToast('No saved cloud data found yet.');
-          return false;
-        }
 
-        function parseMaybeJsonArray(val) {
-          if (Array.isArray(val)) return val;
-          if (typeof val === 'string') {
-            try {
-              const p = JSON.parse(val);
-              if (Array.isArray(p)) return p;
-            } catch (_) {}
+        function parseMaybeJson(val) {
+          if (typeof val !== 'string') return val;
+          const trimmed = val.trim();
+          if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+            try { return JSON.parse(trimmed); } catch (_) {}
           }
-          return [];
+          return val;
         }
 
-        function normalizeRemotePayload(rawObj) {
-          if (!rawObj || typeof rawObj !== 'object') return null;
-          const base = (rawObj.state && typeof rawObj.state === 'object' && !Array.isArray(rawObj.state))
-            ? { ...rawObj, ...rawObj.state }
-            : { ...rawObj };
-
-          const wArr = parseMaybeJsonArray(
-            base.workoutHistory ?? base.workouts ?? base.workout_history ?? base.liftingHistory ?? base.lifting_history
-          );
-          const cArr = parseMaybeJsonArray(
-            base.cardioHistory ?? base.cardio ?? base.cardio_history ?? base.cardioSaunaHistory ?? base.cardio_sauna_history
-          );
-          const bArr = parseMaybeJsonArray(
-            base.weightHistory ?? base.weights ?? base.weight_history ?? base.bodyWeightHistory ?? base.body_weight_history
-          );
-
-          return {
-            ...base,
-            workoutHistory: wArr,
-            cardioHistory: cArr,
-            weightHistory: bArr
+        // Deep recursive finder for workoutHistory, cardioHistory, weightHistory & coachMessages
+        function deepExtractHistories(rootObj) {
+          const found = {
+            workoutHistory: [],
+            cardioHistory: [],
+            weightHistory: [],
+            coachMessages: null,
+            dayDrafts: null,
+            swapTargets: null,
+            exerciseAliases: null
           };
-        }
+          const visited = new Set();
 
-        function extractRemotePayload(row) {
-          if (!row || typeof row !== 'object') return null;
-          let rawPayload = row.state_json ?? row.data ?? row.payload ?? row.state ?? null;
-          if (typeof rawPayload === 'string') {
-            try { rawPayload = JSON.parse(rawPayload); } catch (_) { rawPayload = null; }
-          }
-          if (rawPayload && typeof rawPayload === 'object') {
-            return normalizeRemotePayload(rawPayload);
-          }
-          // Fallback if history arrays are stored as direct top-level columns
-          const normalizedRow = normalizeRemotePayload(row);
-          if (
-            normalizedRow &&
-            (normalizedRow.workoutHistory.length > 0 ||
-              normalizedRow.cardioHistory.length > 0 ||
-              normalizedRow.weightHistory.length > 0 ||
-              Array.isArray(normalizedRow.coachMessages))
-          ) {
-            return {
-              workoutHistory: normalizedRow.workoutHistory,
-              cardioHistory: normalizedRow.cardioHistory,
-              weightHistory: normalizedRow.weightHistory,
-              coachMessages: Array.isArray(normalizedRow.coachMessages) ? normalizedRow.coachMessages : state.coachMessages,
-              dayDrafts: row.dayDrafts || row.day_drafts || {},
-              swapTargets: row.swapTargets || row.swap_targets || {},
-              exerciseAliases: row.exerciseAliases || row.exercise_aliases || {}
-            };
-          }
-          return null;
-        }
+          function walk(node) {
+            node = parseMaybeJson(node);
+            if (!node || typeof node !== 'object' || visited.has(node)) return;
+            visited.add(node);
 
-        function payloadHasHistory(p) {
-          if (!p || typeof p !== 'object') return false;
-          return (
-            (Array.isArray(p.workoutHistory) && p.workoutHistory.length > 0) ||
-            (Array.isArray(p.cardioHistory) && p.cardioHistory.length > 0) ||
-            (Array.isArray(p.weightHistory) && p.weightHistory.length > 0)
-          );
-        }
+            if (Array.isArray(node)) {
+              if (node.length > 0 && typeof node[0] === 'object' && node[0] !== null) {
+                const sample = node[0];
+                if (Array.isArray(sample.exercises) && (sample.date || sample.title)) {
+                  if (node.length > found.workoutHistory.length) found.workoutHistory = node;
+                } else if (sample.modality && (sample.durationSec !== undefined || sample.date)) {
+                  if (node.length > found.cardioHistory.length) found.cardioHistory = node;
+                } else if (sample.weight !== undefined && sample.date && !sample.exercises) {
+                  if (node.length > found.weightHistory.length) found.weightHistory = node;
+                } else if (sample.role && sample.text !== undefined) {
+                  if (!found.coachMessages || node.length > found.coachMessages.length) found.coachMessages = node;
+                }
+              }
+              node.forEach(item => walk(item));
+              return;
+            }
 
-        const keyMatches = rows.filter(r => String(r.profile_key ?? r.id ?? r.key ?? '').trim() === String(targetKey).trim());
-        const candidateRows = keyMatches.length > 0 ? keyMatches : rows;
-        let remote = null;
-        for (const r of candidateRows) {
-          const parsed = extractRemotePayload(r);
-          if (payloadHasHistory(parsed)) {
-            remote = parsed;
-            break;
-          }
-          if (!remote && parsed) remote = parsed;
-        }
-        // If matched profile row had empty arrays, check any other row that holds populated history
-        if (!payloadHasHistory(remote)) {
-          for (const r of rows) {
-            const parsed = extractRemotePayload(r);
-            if (payloadHasHistory(parsed)) {
-              remote = parsed;
-              break;
+            const wKeys = ['workoutHistory', 'workouts', 'workout_history', 'liftingHistory', 'lifting_history'];
+            for (const k of wKeys) {
+              const arr = parseMaybeJson(node[k]);
+              if (Array.isArray(arr) && arr.length > found.workoutHistory.length) found.workoutHistory = arr;
+            }
+            const cKeys = ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory', 'cardio_sauna_history'];
+            for (const k of cKeys) {
+              const arr = parseMaybeJson(node[k]);
+              if (Array.isArray(arr) && arr.length > found.cardioHistory.length) found.cardioHistory = arr;
+            }
+            const bKeys = ['weightHistory', 'weights', 'weight_history', 'bodyWeightHistory', 'body_weight_history'];
+            for (const k of bKeys) {
+              const arr = parseMaybeJson(node[k]);
+              if (Array.isArray(arr) && arr.length > found.weightHistory.length) found.weightHistory = arr;
+            }
+            if (Array.isArray(node.coachMessages) && (!found.coachMessages || node.coachMessages.length > found.coachMessages.length)) {
+              found.coachMessages = node.coachMessages;
+            }
+            if (node.dayDrafts && typeof node.dayDrafts === 'object' && !found.dayDrafts) found.dayDrafts = node.dayDrafts;
+            if (node.swapTargets && typeof node.swapTargets === 'object' && !found.swapTargets) found.swapTargets = node.swapTargets;
+            if (node.exerciseAliases && typeof node.exerciseAliases === 'object' && !found.exerciseAliases) found.exerciseAliases = node.exerciseAliases;
+
+            for (const val of Object.values(node)) {
+              walk(val);
             }
           }
+
+          walk(rootObj);
+          return found;
         }
 
-        if (!remote || typeof remote !== 'object') {
-          state.cloudStatus = 'synced';
-          updateCloudPillUI();
-          if (!silent) showToast('No saved cloud data found for that Profile Key.');
-          return false;
+        let bestExtracted = null;
+        let bestScore = -1;
+        const diagnostics = [];
+
+        if (Array.isArray(rows)) {
+          rows.forEach((r, idx) => {
+            const rowKey = String(r.profile_key ?? r.id ?? r.key ?? `row_${idx}`).trim();
+            const ext = deepExtractHistories(r);
+            const score = (ext.workoutHistory.length * 10) + (ext.cardioHistory.length * 10) + (ext.weightHistory.length * 5) + (rowKey === targetKey ? 2 : 0);
+            diagnostics.push({
+              table: 'the_process_state',
+              key: rowKey,
+              updated: r.updated_at || r.created_at || '',
+              workouts: ext.workoutHistory.length,
+              cardio: ext.cardioHistory.length,
+              weights: ext.weightHistory.length,
+              chats: Array.isArray(ext.coachMessages) ? ext.coachMessages.length : 0,
+              rawKeys: Object.keys(r).join(', ')
+            });
+            if (score > bestScore) {
+              bestScore = score;
+              bestExtracted = ext;
+            }
+          });
         }
 
-        // Empty-Cloud Wipe Protection: never overwrite populated local history with an empty cloud object
-        const remoteHasHistory = payloadHasHistory(remote);
+        // If the_process_state had 0 workouts & 0 cardio, check common separate Supabase tables read-only
+        if (!bestExtracted || (bestExtracted.workoutHistory.length === 0 && bestExtracted.cardioHistory.length === 0)) {
+          const backupTables = ['workouts', 'workout_history', 'cardio_history', 'app_state'];
+          for (const tbl of backupTables) {
+            try {
+              const bRes = await fetch(`${cleanUrl}/rest/v1/${tbl}?select=*&limit=200`, { headers: reqHeaders });
+              if (bRes.ok) {
+                const bRows = await bRes.json();
+                if (Array.isArray(bRows) && bRows.length > 0) {
+                  const ext = deepExtractHistories(bRows);
+                  diagnostics.push({
+                    table: tbl,
+                    key: `${bRows.length} rows`,
+                    updated: '',
+                    workouts: ext.workoutHistory.length,
+                    cardio: ext.cardioHistory.length,
+                    weights: ext.weightHistory.length,
+                    chats: Array.isArray(ext.coachMessages) ? ext.coachMessages.length : 0,
+                    rawKeys: Object.keys(bRows[0] || {}).join(', ')
+                  });
+                  if (ext.workoutHistory.length > 0 || ext.cardioHistory.length > 0) {
+                    bestExtracted = bestExtracted || { workoutHistory: [], cardioHistory: [], weightHistory: [] };
+                    if (ext.workoutHistory.length > bestExtracted.workoutHistory.length) bestExtracted.workoutHistory = ext.workoutHistory;
+                    if (ext.cardioHistory.length > bestExtracted.cardioHistory.length) bestExtracted.cardioHistory = ext.cardioHistory;
+                    if (ext.weightHistory.length > bestExtracted.weightHistory.length) bestExtracted.weightHistory = ext.weightHistory;
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
+        const remoteHasHistory = Boolean(
+          bestExtracted &&
+          (bestExtracted.workoutHistory.length > 0 ||
+            bestExtracted.cardioHistory.length > 0 ||
+            bestExtracted.weightHistory.length > 0)
+        );
         const localHasHistory =
           state.workoutHistory.length > 0 ||
           state.cardioHistory.length > 0 ||
           state.weightHistory.length > 0;
+
+        if (!remoteHasHistory) {
+          state.cloudStatus = 'synced';
+          updateCloudPillUI();
+          if (!silent) {
+            const diagHtml = diagnostics.length === 0
+              ? '<div class="text-xs text-slate-300">Supabase returned 0 rows in <code>the_process_state</code>.</div>'
+              : diagnostics.map(d => `
+                  <div class="sub-card text-xs space-y-1">
+                    <div class="font-extrabold text-white">${escapeHtml(d.table)} • Key: <span class="text-emerald-400">${escapeHtml(d.key)}</span></div>
+                    <div class="text-slate-300">Workouts: <b>${d.workouts}</b> • Cardio/Sauna: <b>${d.cardio}</b> • Weights: <b>${d.weights}</b> • Chat: <b>${d.chats}</b></div>
+                    <div class="text-[10px] text-slate-400 break-all">Columns: ${escapeHtml(d.rawKeys)}</div>
+                  </div>
+                `).join('');
+            openModal(`
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-base font-extrabold text-amber-300">🔍 Supabase Cloud Inspector</h3>
+                <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
+              </div>
+              <p class="text-xs text-slate-300 mb-3">Connected to Supabase, but 0 workout/cardio records were found in the returned rows:</p>
+              <div class="space-y-2 max-h-60 overflow-y-auto">${diagHtml}</div>
+              <button class="btn-primary w-full mt-3" onclick="closeModal()">Close</button>
+            `);
+          }
+          return false;
+        }
 
         if (!remoteHasHistory && localHasHistory && silent) {
           state.cloudStatus = 'synced';
@@ -1016,15 +1095,16 @@
           return false;
         }
 
-        const preservedConfig = { ...state.cloudConfig };
-        state = {
-          ...state,
-          ...remote,
-          cloudConfig: preservedConfig,
-          stopwatchRunning: false,
-          stopwatchStartedAt: null,
-          cloudStatus: 'synced'
-        };
+        state.workoutHistory = bestExtracted.workoutHistory;
+        state.cardioHistory = bestExtracted.cardioHistory;
+        state.weightHistory = bestExtracted.weightHistory;
+        if (Array.isArray(bestExtracted.coachMessages) && bestExtracted.coachMessages.length > 0) {
+          state.coachMessages = bestExtracted.coachMessages;
+        }
+        if (bestExtracted.dayDrafts) state.dayDrafts = bestExtracted.dayDrafts;
+        if (bestExtracted.swapTargets) state.swapTargets = bestExtracted.swapTargets;
+        if (bestExtracted.exerciseAliases) state.exerciseAliases = bestExtracted.exerciseAliases;
+        state.cloudStatus = 'synced';
 
         // Jump calendar to most recent logged month if current calendar month has no entries
         const allDates = [
@@ -1047,9 +1127,7 @@
         updateCloudPillUI();
         renderActiveTab();
         if (!silent) {
-          const wCount = Array.isArray(state.workoutHistory) ? state.workoutHistory.length : 0;
-          const cCount = Array.isArray(state.cardioHistory) ? state.cardioHistory.length : 0;
-          showToast(`Pulled ${wCount} workouts & ${cCount} cardio/sauna logs!`);
+          showToast(`Pulled ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio/sauna logs!`);
         }
         return true;
       } catch (e) {
