@@ -3646,13 +3646,18 @@
       const latestWt = sortedWeights[sortedWeights.length - 1];
       const weightText = latestWt
         ? `${latestWt.weight} lbs (logged ${latestWt.date})`
-        : 'not yet logged';
+        : '241 lbs';
+      const now = new Date();
+      let age = now.getFullYear() - 1994;
+      if (now.getMonth() < 6 || (now.getMonth() === 6 && now.getDate() < 18)) age--;
       const recentWorkouts = state.workoutHistory.slice(-5).map(w => {
         const exSummary = (w.exercises || []).map(ex => `${ex.name} (Effort ${ex.effort}/5: ${(ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(',')})`).join('; ');
         return `${w.date} [${formatWorkoutDisplayTitle(w)}]: ${exSummary}`;
       }).join('\n');
       const recentCardio = state.cardioHistory.slice(-5).map(c => `${c.date} ${c.modality}: ${formatSecondsMMSS(c.durationSec)} ${c.distance ? c.distance + c.unit : ''} ${c.paceText || ''}`).join('\n');
-      return `Athlete Profile: 40yo male, 5'9"-5'10" (~5'9.5"), current body weight: ${weightText}, 5-day full-body split (Week ${state.currentWeek}, Day ${state.selectedDay}).
+      return `NASM Athlete Profile: ${age}yo male (DOB: July 18, 1994), Height: 5'9.5", Current Body Weight: ${weightText}, Goal Weight: 180 lbs (Primary Goal: Fat loss & building muscle / body recomposition).
+Training Background & Conditioning: Experienced 3-year runner (strong aerobic engine; runs 6-7 days/week: ~10-min warm-up run + ~30-min run) + ~1 year prior lifting; previously lost 100+ lbs and currently in a strength-rebuilding & consistency phase (avoiding burnout, progressive load/form).
+Schedule, Gym & Recovery: 5 lifting days/week (5-day full-body split: Push / Pull / Legs / Upper Mix / Legs/Arms, 5-6 exercises/session; currently Week ${state.currentWeek}, Day ${state.selectedDay}) + 6-7 running days/week + 20-min sauna post-gym (~60-75 min gym window at Crunch Fitness, full commercial gym). Standing desk job, occasional work travel, sleep quality is the #1 recovery limiter, zero orthopedic injuries.
 Today's Queued Exercises (DO NOT duplicate these if suggesting a swap): ${todayQueued}
 Recent Lifting Sessions:
 ${recentWorkouts || 'None logged yet.'}
