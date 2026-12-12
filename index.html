@@ -862,6 +862,43 @@
         }
         throw new Error(lastErrText || 'HTTP 400');
       } catch (e) {
+        state.cloudStatus = 'error';
+        updateCloudPillUI();
+        if (!silent) showToast(`Cloud push failed: ${e.message}`);
+        return false;
+      }
+    }
+
+    async function pullStateFromCloud(silent = true) {
+      const cfg = state.cloudConfig || {};
+      if (!cfg.url || !cfg.anonKey) return false;
+      state.cloudStatus = 'syncing';
+      updateCloudPillUI();
+      try {
+        const cleanUrl = cfg.url.replace(/\/+$/, '');
+        const targetKey = cfg.profileKey || 'default';
+        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=25`, {
+          headers: {
+            'apikey': cfg.anonKey,
+            'Authorization': `Bearer ${cfg.anonKey}`
+          }
+        });
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson.message) errMsg = errJson.message;
+          } catch (_) {}
+          throw new Error(errMsg);
+        }
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          state.cloudStatus = 'synced';
+          updateCloudPillUI();
+          if (!silent) showToast('No saved cloud data found yet.');
+          return false;
+        }
+
         function parseMaybeJsonArray(val) {
           if (Array.isArray(val)) return val;
           if (typeof val === 'string') {
