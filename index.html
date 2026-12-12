@@ -3642,12 +3642,17 @@
     function buildCoachTrainingContext() {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const todayQueued = draft.exercises.map(e => e.name).join(', ');
+      const sortedWeights = [...(state.weightHistory || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      const latestWt = sortedWeights[sortedWeights.length - 1];
+      const weightText = latestWt
+        ? `${latestWt.weight} lbs (logged ${latestWt.date})`
+        : 'not yet logged';
       const recentWorkouts = state.workoutHistory.slice(-5).map(w => {
         const exSummary = (w.exercises || []).map(ex => `${ex.name} (Effort ${ex.effort}/5: ${(ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(',')})`).join('; ');
-        return `${w.date} [${w.title}]: ${exSummary}`;
+        return `${w.date} [${formatWorkoutDisplayTitle(w)}]: ${exSummary}`;
       }).join('\n');
       const recentCardio = state.cardioHistory.slice(-5).map(c => `${c.date} ${c.modality}: ${formatSecondsMMSS(c.durationSec)} ${c.distance ? c.distance + c.unit : ''} ${c.paceText || ''}`).join('\n');
-      return `Athlete Profile: 40yo male, 6'2", ~225-241 lbs, 5-day full-body split (Week ${state.currentWeek}, Day ${state.selectedDay}).
+      return `Athlete Profile: 40yo male, 5'9"-5'10" (~5'9.5"), current body weight: ${weightText}, 5-day full-body split (Week ${state.currentWeek}, Day ${state.selectedDay}).
 Today's Queued Exercises (DO NOT duplicate these if suggesting a swap): ${todayQueued}
 Recent Lifting Sessions:
 ${recentWorkouts || 'None logged yet.'}
