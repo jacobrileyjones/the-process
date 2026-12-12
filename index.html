@@ -3712,13 +3712,30 @@ ${recentCardio || 'None logged yet.'}`;
         return;
       }
 
+      const priorHistory = (state.coachMessages || [])
+        .filter(m => m.ts !== 'Ready' && m.ts !== 'Thinking...')
+        .slice(-6)
+        .map(m => `${m.role === 'user' ? 'Athlete' : 'Coach Chad'}: ${m.text}`)
+        .join('\n\n');
+
       const nowTs = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
       state.coachMessages.push({ role: 'user', ts: nowTs, text: userPrompt });
       state.coachMessages.push({ role: 'assistant', ts: 'Thinking...', text: 'Analyzing your training log...' });
       renderCoachTab();
 
       const systemContext = buildCoachTrainingContext(userPrompt);
-      const fullPrompt = `${systemContext}\n\nUser Question: ${userPrompt}\n\nRespond concisely, directly, and practically as Coach Chad.`;
+      const fullPrompt = `${systemContext}
+
+Recent Conversation History:
+${priorHistory || 'None yet.'}
+
+Response Style Rules:
+- Remember what you already told the athlete in Recent Conversation History so you NEVER repeat the same workout preview or points twice in a row.
+- Match your response depth to the user's message:
+  * If the user sends a casual acknowledgment ("Thanks", "Will do", "Sounds good"), quick check-in, or simple question, reply naturally in 2–4 punchy, conversational sentences with NO markdown headers or long bullet walls.
+  * ONLY provide a detailed, multi-section structured breakdown when the user asks for a Weekly Check-In, Date Analysis, Recovery Check, or an explicit deep-dive review.
+
+User Message: ${userPrompt}`;
 
       const models = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
       let replyText = '';
