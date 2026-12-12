@@ -2807,16 +2807,16 @@
           </div>
         `
         : `
-          <div class="card !py-2.5 !px-3 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 text-xs font-extrabold text-slate-200 overflow-x-auto whitespace-nowrap">
-              <span>🔥 ${streakDays}d</span>
-              <span>📅 ${activeDaysCount}</span>
-              <span>⭐ ${all3DaysCount}</span>
-              <span>🏃 ${monthCardioOnly.length}</span>
-              <span>🌡️ ${formatSecondsMMSS(totalSaunaSec)}</span>
-              <span onclick="openWeightTrackerModal()" class="cursor-pointer text-sky-300">⚖️ ${latestWeight ? `${latestWeight.weight}lb` : '--'}</span>
+          <div class="card !py-2 !px-2.5 flex items-center justify-between gap-1.5">
+            <div class="flex-1 min-w-0 flex items-center justify-between gap-1 text-[11px] font-extrabold text-slate-200 whitespace-nowrap">
+              <span>🔥${streakDays}d</span>
+              <span>📅${activeDaysCount}</span>
+              <span>⭐${all3DaysCount}</span>
+              <span>🏃${monthCardioOnly.length}</span>
+              <span>🌡️${formatSecondsMMSS(totalSaunaSec)}</span>
+              <span onclick="openWeightTrackerModal()" class="cursor-pointer text-sky-300">⚖️${latestWeight ? `${latestWeight.weight}lb` : '--'}</span>
             </div>
-            <button onclick="toggleSummarySection()" class="btn-secondary !py-1 !px-2.5 text-[11px] shrink-0">Details</button>
+            <button onclick="toggleSummarySection()" class="btn-secondary !py-1 !px-2 text-[10px] shrink-0">Details</button>
           </div>
         `;
 
