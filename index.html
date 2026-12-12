@@ -1171,54 +1171,268 @@
           <button class="btn-primary w-full" onclick="saveCloudSettingsFromModal()">⬆ Save &amp; Push</button>
         </div>
         <button class="btn-secondary w-full mt-2" onclick="copySetupLink()">🔗 Copy One-Tap iPhone Setup Link</button>
+        <button class="btn-secondary w-full mt-2 !border-emerald-400/40 !text-emerald-300" onclick="inspectAndRestoreAllData()">🔍 Inspect &amp; Recover Cloud / Local Backups</button>
         <button class="btn-secondary w-full mt-2 !border-sky-400/40 !text-sky-300" onclick="forceReloadAppFromModal()">🔄 Reload App (Pull Fresh Code &amp; Data)</button>
       `);
     }
 
+    window.__recoveredSnapshots = [];
+
+    async function inspectAndRestoreAllData() {
+      readCloudInputsFromModal();
+      showToast('Scanning Cloud & Local backups...');
+      const snapshots = [];
+
+      function parseJsonSafe(v) {
+        if (typeof v !== 'string') return v;
+        const t = v.trim();
+        if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+          try { return JSON.parse(t); } catch (_) {}
+        }
+        return v;
+      }
+
+      function extractFromAny(root) {
+        const out = { workoutHistory: [], cardioHistory: [], weightHistory: [], coachMessages: [], dayDrafts: null, swapTargets: null, exerciseAliases: null };
+        const seen = new Set();
+        function walk(n) {
+          n = parseJsonSafe(n);
+          if (!n || typeof n !== 'object' || seen.has(n)) return;
+          seen.add(n);
+          if (Array.isArray(n)) {
+            if (n.length > 0 && typeof n[0] === 'object' && n[0] !== null) {
+              const s = n[0];
+              if (Array.isArray(s.exercises) && (s.date || s.title)) {
+                if (n.length > out.workoutHistory.length) out.workoutHistory = n;
+              } else if (s.modality && (s.durationSec !== undefined || s.date)) {
+                if (n.length > out.cardioHistory.length) out.cardioHistory = n;
+              } else if (s.weight !== undefined && s.date && !s.exercises) {
+                if (n.length > out.weightHistory.length) out.weightHistory = n;
+              } else if (s.role && s.text !== undefined) {
+                if (n.length > out.coachMessages.length) out.coachMessages = n;
+              }
+            }
+            n.forEach(walk);
+            return;
+          }
+          for (const k of ['workoutHistory', 'workouts', 'workout_history', 'liftingHistory']) {
+            const arr = parseJsonSafe(n[k]);
+            if (Array.isArray(arr) && arr.length > out.workoutHistory.length) out.workoutHistory = arr;
+          }
+          for (const k of ['cardioHistory', 'cardio', 'cardio_history', 'cardioSaunaHistory']) {
+            const arr = parseJsonSafe(n[k]);
+            if (Array.isArray(arr) && arr.length > out.cardioHistory.length) out.cardioHistory = arr;
+          }
+          for (const k of ['weightHistory', 'weights', 'weight_history', 'bodyWeightHistory']) {
+            const arr = parseJsonSafe(n[k]);
+            if (Array.isArray(arr) && arr.length > out.weightHistory.length) out.weightHistory = arr;
+          }
+          if (Array.isArray(n.coachMessages) && n.coachMessages.length > out.coachMessages.length) out.coachMessages = n.coachMessages;
+          if (n.dayDrafts && typeof n.dayDrafts === 'object' && !out.dayDrafts) out.dayDrafts = n.dayDrafts;
+          if (n.swapTargets && typeof n.swapTargets === 'object' && !out.swapTargets) out.swapTargets = n.swapTargets;
+          if (n.exerciseAliases && typeof n.exerciseAliases === 'object' && !out.exerciseAliases) out.exerciseAliases = n.exerciseAliases;
+          Object.values(n).forEach(walk);
+        }
+        walk(root);
+        return out;
+      }
+
+      // 1. Scan all localStorage keys on this device
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          const raw = localStorage.getItem(k);
+          const ext = extractFromAny(raw);
+          if (ext.workoutHistory.length || ext.cardioHistory.length || ext.weightHistory.length || ext.coachMessages.length > 1) {
+            snapshots.push({
+              source: `Device Storage (${k})`,
+              updated: 'Local Browser',
+              data: ext
+            });
+          }
+        }
+      } catch (_) {}
+
+      // 2. Scan all Supabase rows & tables read-only
+      const cfg = state.cloudConfig || {};
+      if (cfg.url && cfg.anonKey) {
+        const cleanUrl = cfg.url.replace(/\/+$/, '');
+        const headers = { 'apikey': cfg.anonKey, 'Authorization': `Bearer ${cfg.anonKey}` };
+        const tables = ['the_process_state', 'workouts', 'workout_history', 'cardio_history', 'app_state'];
+        for (const tbl of tables) {
+          try {
+            const res = await fetch(`${cleanUrl}/rest/v1/${tbl}?select=*&limit=100`, { headers });
+            if (!res.ok) continue;
+            const rows = await res.json();
+            if (!Array.isArray(rows) || rows.length === 0) continue;
+            if (tbl === 'the_process_state' || tbl === 'app_state') {
+              rows.forEach((r, idx) => {
+                const rowKey = String(r.profile_key ?? r.id ?? r.key ?? `row_${idx}`);
+                const ext = extractFromAny(r);
+                snapshots.push({
+                  source: `Supabase (${tbl} → ${rowKey})`,
+                  updated: r.updated_at ? String(r.updated_at).slice(0, 19).replace('T', ' ') : 'Cloud Row',
+                  data: ext
+                });
+              });
+            } else {
+              const ext = extractFromAny(rows);
+              snapshots.push({
+                source: `Supabase Table (${tbl})`,
+                updated: `${rows.length} rows`,
+                data: ext
+              });
+            }
+          } catch (_) {}
+        }
+      }
+
+      window.__recoveredSnapshots = snapshots;
+
+      const listHtml = snapshots.length === 0
+        ? `<div class="sub-card text-xs text-slate-300">No backup snapshots found in Supabase or local device storage.</div>`
+        : snapshots.map((snap, idx) => `
+            <div class="sub-card space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-white truncate">${escapeHtml(snap.source)}</span>
+                <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(snap.updated)}</span>
+              </div>
+              <div class="text-slate-300">
+                Workouts: <b class="text-emerald-400">${snap.data.workoutHistory.length}</b> •
+                Cardio/Sauna: <b class="text-sky-400">${snap.data.cardioHistory.length}</b> •
+                Weights: <b>${snap.data.weightHistory.length}</b> •
+                Chat: <b>${snap.data.coachMessages.length}</b>
+              </div>
+              <button onclick="applyRecoveredSnapshot(${idx}, false)" class="btn-secondary w-full !py-1.5 text-xs">Restore This Snapshot</button>
+            </div>
+          `).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base font-extrabold text-white">🔍 Backup &amp; Data Recovery</h3>
+          <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">All snapshots found across your Supabase cloud rows and local device storage:</p>
+        <div class="space-y-2 max-h-64 overflow-y-auto">${listHtml}</div>
+        ${snapshots.length > 0 ? `<button onclick="mergeAllRecoveredSnapshots()" class="btn-primary w-full mt-3">✨ Merge All Unique Workouts, Cardio &amp; Chats</button>` : ''}
+      `);
+    }
+
+    function applyRecoveredSnapshot(idx, mergeMode = false) {
+      const snap = window.__recoveredSnapshots?.[idx];
+      if (!snap) return;
+      const d = snap.data;
+      if (d.workoutHistory.length) state.workoutHistory = d.workoutHistory;
+      if (d.cardioHistory.length) state.cardioHistory = d.cardioHistory;
+      if (d.weightHistory.length) state.weightHistory = d.weightHistory;
+      if (d.coachMessages.length) state.coachMessages = d.coachMessages;
+      if (d.dayDrafts) state.dayDrafts = d.dayDrafts;
+      if (d.swapTargets) state.swapTargets = d.swapTargets;
+      if (d.exerciseAliases) state.exerciseAliases = d.exerciseAliases;
+      saveStateLocally();
+      closeModal();
+      renderActiveTab();
+      showToast(`Restored ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio logs!`);
+    }
+
+    function mergeAllRecoveredSnapshots() {
+      const snaps = window.__recoveredSnapshots || [];
+      const wMap = new Map();
+      const cMap = new Map();
+      const wtMap = new Map();
+      let bestChat = state.coachMessages || [];
+
+      [...snaps.map(s => s.data), state].forEach(d => {
+        (d.workoutHistory || []).forEach(w => {
+          const key = w.id || `${w.date}_${w.title}_${(w.exercises || []).length}`;
+          if (!wMap.has(key)) wMap.set(key, w);
+        });
+        (d.cardioHistory || []).forEach(c => {
+          const key = c.id || `${c.date}_${c.modality}_${c.durationSec}`;
+          if (!cMap.has(key)) cMap.set(key, c);
+        });
+        (d.weightHistory || []).forEach(wt => {
+          if (wt.date) wtMap.set(wt.date, wt);
+        });
+        if (Array.isArray(d.coachMessages) && d.coachMessages.length > bestChat.length) {
+          bestChat = d.coachMessages;
+        }
+      });
+
+      state.workoutHistory = Array.from(wMap.values()).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      state.cardioHistory = Array.from(cMap.values()).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      state.weightHistory = Array.from(wtMap.values()).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      state.coachMessages = bestChat;
+
+      saveStateLocally();
+      closeModal();
+      renderActiveTab();
+      showToast(`Merged ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio logs!`);
+      pushStateToCloud(true);
+    }
+
     function readCloudInputsFromModal() {
-      state.cloudConfig = {
-        url: (document.getElementById('cfgUrl')?.value || '').trim(),
-        anonKey: (document.getElementById('cfgAnon')?.value || '').trim(),
-        profileKey: (document.getElementById('cfgProfile')?.value || 'default').trim() || 'default',
-        geminiKey: (document.getElementById('cfgGemini')?.value || '').trim()
-      };
+      const urlEl = document.getElementById('cfgUrl');
+      const anonEl = document.getElementById('cfgAnon');
+      const profEl = document.getElementById('cfgProfile');
+      const gemEl = document.getElementById('cfgGemini');
+      if (urlEl) state.cloudConfig.url = urlEl.value.trim();
+      if (anonEl) state.cloudConfig.anonKey = anonEl.value.trim();
+      if (profEl) state.cloudConfig.profileKey = profEl.value.trim() || 'default';
+      if (gemEl) state.cloudConfig.geminiKey = gemEl.value.trim();
       saveStateLocally(false);
     }
 
     async function saveCloudSettingsFromModal() {
       readCloudInputsFromModal();
-      closeModal();
-      if (state.cloudConfig.url && state.cloudConfig.anonKey) {
-        await pushStateToCloud(false);
-      } else {
-        updateCloudPillUI();
-        showToast('Settings saved locally.');
+      updateCloudPillUI();
+      if (!state.cloudConfig.url || !state.cloudConfig.anonKey) {
+        closeModal();
+        showToast('Settings saved locally!');
+        return;
       }
+      const ok = await pushStateToCloud(false);
+      if (ok) closeModal();
     }
 
     async function pullLatestFromModal() {
       readCloudInputsFromModal();
-      showToast('Pulling from Supabase...');
+      if (!state.cloudConfig.url || !state.cloudConfig.anonKey) {
+        showToast('Enter Supabase URL & Anon Key first.');
+        return;
+      }
       const ok = await pullStateFromCloud(false);
       if (ok) closeModal();
     }
 
     function copySetupLink() {
       readCloudInputsFromModal();
-      const payload = btoa(JSON.stringify(state.cloudConfig));
+      if (!state.cloudConfig.url || !state.cloudConfig.anonKey) {
+        showToast('Enter Supabase URL & Anon Key first.');
+        return;
+      }
+      const payload = btoa(JSON.stringify({
+        url: state.cloudConfig.url,
+        anonKey: state.cloudConfig.anonKey,
+        profileKey: state.cloudConfig.profileKey || 'default',
+        geminiKey: state.cloudConfig.geminiKey || ''
+      }));
       const baseUrl = window.location.href.split('#')[0];
       const link = `${baseUrl}#setup=${encodeURIComponent(payload)}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).then(() => showToast('One-tap setup link copied!'));
-      } else {
-        const temp = document.createElement('textarea');
-        temp.value = link;
-        document.body.appendChild(temp);
-        temp.select();
+      const temp = document.createElement('textarea');
+      temp.value = link;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      try {
         document.execCommand('copy');
-        document.body.removeChild(temp);
-        showToast('One-tap setup link copied!');
+        showToast('One-tap iPhone setup link copied!');
+      } catch (e) {
+        showToast('Could not copy link automatically.');
       }
+      document.body.removeChild(temp);
     }
 
     function forceReloadAppFromModal() {
@@ -1229,166 +1443,128 @@
           url.searchParams.set('v', String(Date.now()));
           window.location.replace(url.toString());
         } catch (e) {
-          window.location.reload(true);
+          window.location.reload();
         }
-      }, 250);
+      }, 220);
     }
 
     // =========================================================================
-    // 4. WALL-CLOCK MANUAL STOPWATCH (START / PAUSE / RESUME ONLY)
+    // 5. WALL-CLOCK MANUAL STOPWATCH (START / PAUSE / RESUME ONLY)
     // =========================================================================
-    function getStopwatchElapsedMs() {
+    function getElapsedStopwatchSeconds() {
+      let totalMs = Number(state.stopwatchElapsedMs) || 0;
       if (state.stopwatchRunning && state.stopwatchStartedAt) {
-        return state.stopwatchElapsedMs + (Date.now() - state.stopwatchStartedAt);
+        totalMs += Math.max(0, Date.now() - state.stopwatchStartedAt);
       }
-      return state.stopwatchElapsedMs || 0;
-    }
-
-    function startOrResumeWorkoutTimer() {
-      if (state.stopwatchRunning) return;
-      state.stopwatchRunning = true;
-      state.stopwatchStartedAt = Date.now();
-      timerPromptDismissedThisSession = false;
-      saveStateLocally(false);
-      startStopwatchTick();
-      renderHeaderTimerPill();
-      if (state.activeTab === 'workout') renderWorkoutTab();
-    }
-
-    function pauseWorkoutTimer() {
-      if (!state.stopwatchRunning) return;
-      state.stopwatchElapsedMs = getStopwatchElapsedMs();
-      state.stopwatchRunning = false;
-      state.stopwatchStartedAt = null;
-      saveStateLocally(false);
-      renderHeaderTimerPill();
-      if (state.activeTab === 'workout') renderWorkoutTab();
-    }
-
-    function resetWorkoutTimer() {
-      state.stopwatchRunning = false;
-      state.stopwatchStartedAt = null;
-      state.stopwatchElapsedMs = 0;
-      timerPromptDismissedThisSession = false;
-      saveStateLocally(false);
-      renderHeaderTimerPill();
-      if (state.activeTab === 'workout') renderWorkoutTab();
-    }
-
-    function startStopwatchTick() {
-      clearInterval(stopwatchIntervalId);
-      stopwatchIntervalId = setInterval(() => {
-        if (!state.stopwatchRunning) return;
-        renderHeaderTimerPill();
-        const bannerClock = document.getElementById('workoutBannerClock');
-        if (bannerClock) {
-          bannerClock.textContent = formatSecondsMMSS(Math.floor(getStopwatchElapsedMs() / 1000));
-        }
-      }, 1000);
+      return Math.floor(totalMs / 1000);
     }
 
     function renderHeaderTimerPill() {
       const pill = document.getElementById('headerSessionPill');
       if (!pill) return;
-      const elapsedSec = Math.floor(getStopwatchElapsedMs() / 1000);
+      const sec = getElapsedStopwatchSeconds();
       if (state.stopwatchRunning) {
         pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center gap-1.5';
-        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ${formatSecondsMMSS(elapsedSec)}`;
-      } else if (elapsedSec > 0) {
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ${formatSecondsMMSS(sec)}`;
+      } else if (sec > 0) {
         pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1.5';
-        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Paused ${formatSecondsMMSS(elapsedSec)}`;
+        pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span> Paused ${formatSecondsMMSS(sec)}`;
       } else {
         pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800/80 border border-slate-700/80 text-slate-400 flex items-center gap-1.5';
         pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-500"></span> Ready`;
       }
     }
 
-    function dismissSessionTimerPrompt() {
-      timerPromptDismissedThisSession = true;
-      closeModal();
+    function startStopwatchTick() {
+      clearInterval(stopwatchIntervalId);
+      stopwatchIntervalId = setInterval(() => {
+        renderHeaderTimerPill();
+        const bannerVal = document.getElementById('bannerStopwatchDisplay');
+        if (bannerVal) bannerVal.textContent = formatSecondsMMSS(getElapsedStopwatchSeconds());
+      }, 500);
     }
 
-    function openSessionTimerReminderModal(elapsedMs) {
-      const isPaused = elapsedMs > 0;
-      const formatted = formatSecondsMMSS(Math.floor(elapsedMs / 1000));
-      openModal(`
-        <div class="text-center py-2">
-          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-400 flex items-center justify-center text-2xl mx-auto mb-3">⏱️</div>
-          <h3 class="text-base font-extrabold text-white mb-1">${isPaused ? 'Resume Workout Timer?' : 'Start Workout Timer?'}</h3>
-          <p class="text-xs text-slate-300 mb-4">${
-            isPaused
-              ? `Your session timer is currently paused at <span class="font-bold text-amber-300">${formatted}</span>. Want to resume it now?`
-              : 'You checked off your first set, but your workout timer hasn’t started yet. Start it now?'
-          }</p>
-          <div class="grid grid-cols-2 gap-2">
-            <button class="btn-secondary w-full" onclick="dismissSessionTimerPrompt()">${isPaused ? 'Keep Paused' : 'Not Now'}</button>
-            <button class="btn-primary w-full" onclick="closeModal(); startOrResumeWorkoutTimer();">${isPaused ? '▶ Resume Timer' : '▶ Start Timer'}</button>
-          </div>
-        </div>
-      `);
+    function toggleStopwatch() {
+      if (state.stopwatchRunning) {
+        state.stopwatchElapsedMs = getElapsedStopwatchSeconds() * 1000;
+        state.stopwatchRunning = false;
+        state.stopwatchStartedAt = null;
+        clearInterval(stopwatchIntervalId);
+      } else {
+        state.stopwatchRunning = true;
+        state.stopwatchStartedAt = Date.now();
+        startStopwatchTick();
+      }
+      saveStateLocally(false);
+      renderHeaderTimerPill();
+      if (state.activeTab === 'workout') renderWorkoutTab();
+    }
+
+    function resetStopwatch() {
+      clearInterval(stopwatchIntervalId);
+      state.stopwatchRunning = false;
+      state.stopwatchStartedAt = null;
+      state.stopwatchElapsedMs = 0;
+      saveStateLocally(false);
+      renderHeaderTimerPill();
+      if (state.activeTab === 'workout') renderWorkoutTab();
     }
 
     // =========================================================================
-    // 5. EXERCISE MATCHING, HYDRATION & DRAFT MANAGEMENT
+    // 6. TAB 1: WORKOUT RENDER & ACTIONS (5-DAY SPLIT, SUPERSETS, SWAPS, PRs)
     // =========================================================================
-    function normalizeExerciseName(name) {
-      return String(name || '')
+    function getCanonicalExerciseName(name) {
+      const clean = String(name || '').trim();
+      return (state.exerciseAliases && state.exerciseAliases[clean]) || clean;
+    }
+
+    function tokenizeExercise(name) {
+      return getCanonicalExerciseName(name)
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    }
-
-    function getCanonicalExerciseName(name) {
-      const raw = String(name || '').trim();
-      if (state.exerciseAliases && state.exerciseAliases[raw]) {
-        return state.exerciseAliases[raw];
-      }
-      return raw;
+        .split(/\s+/)
+        .filter(w => w && !['the', 'and', 'or', 'with', 'on', 'for', 'to', 'a'].includes(w));
     }
 
     function areExercisesSimilar(nameA, nameB) {
-      if (!nameA || !nameB) return false;
-      if (getCanonicalExerciseName(nameA).toLowerCase() === getCanonicalExerciseName(nameB).toLowerCase()) return true;
-      const stopWords = new Set(['the', 'and', 'with', 'or', 'for', 'to', 'in', 'on', 'of', 'a']);
-      const tokensA = normalizeExerciseName(nameA).split(' ').filter(t => t.length > 2 && !stopWords.has(t));
-      const tokensB = normalizeExerciseName(nameB).split(' ').filter(t => t.length > 2 && !stopWords.has(t));
-      if (!tokensA.length || !tokensB.length) return false;
-      const overlap = tokensA.filter(t => tokensB.includes(t)).length;
-      const ratio = overlap / Math.min(tokensA.length, tokensB.length);
-      return ratio >= 0.67;
+      const a = getCanonicalExerciseName(nameA).toLowerCase();
+      const b = getCanonicalExerciseName(nameB).toLowerCase();
+      if (!a || !b) return false;
+      if (a === b) return true;
+      const tokA = tokenizeExercise(a);
+      const tokB = tokenizeExercise(b);
+      if (tokA.length === 0 || tokB.length === 0) return false;
+      const overlap = tokA.filter(t => tokB.includes(t)).length;
+      return overlap >= Math.min(2, Math.min(tokA.length, tokB.length));
     }
 
-    function lookupLatestWeightAndReps(exerciseName, fallbackW, fallbackR) {
-      const canonical = getCanonicalExerciseName(exerciseName).toLowerCase();
-      if (state.swapTargets && state.swapTargets[exerciseName]) {
+    function lookupLatestWeightAndReps(exName, fallbackWeight, fallbackReps) {
+      const canon = getCanonicalExerciseName(exName);
+      if (state.swapTargets && state.swapTargets[canon]) {
         return {
-          weight: state.swapTargets[exerciseName].weight ?? fallbackW,
-          reps: state.swapTargets[exerciseName].reps ?? fallbackR
+          weight: Number(state.swapTargets[canon].weight) ?? fallbackWeight,
+          reps: Number(state.swapTargets[canon].reps) ?? fallbackReps
         };
       }
       for (let i = state.workoutHistory.length - 1; i >= 0; i--) {
         const w = state.workoutHistory[i];
-        const match = (w.exercises || []).find(ex => getCanonicalExerciseName(ex.name).toLowerCase() === canonical);
-        if (match && Array.isArray(match.sets) && match.sets.length > 0) {
-          const working = match.sets.filter(s => !s.warmup && Number(s.weight) >= 0);
-          const pick = working[working.length - 1] || match.sets[match.sets.length - 1];
-          if (pick) {
-            return { weight: Number(pick.weight) || fallbackW, reps: Number(pick.reps) || fallbackR };
-          }
+        const found = (w.exercises || []).find(e => getCanonicalExerciseName(e.name) === canon);
+        if (found && Array.isArray(found.sets) && found.sets.length > 0) {
+          const working = found.sets.filter(s => !s.warmup);
+          const pick = working[0] || found.sets[0];
+          return {
+            weight: Number(pick.weight) ?? fallbackWeight,
+            reps: Number(pick.reps) ?? fallbackReps
+          };
         }
       }
-      return { weight: fallbackW, reps: fallbackR };
-    }
-
-    function getDraftKey(week, dayNum) {
-      return `${week}_${dayNum}`;
+      return { weight: fallbackWeight, reps: fallbackReps };
     }
 
     function getOrCreateDayDraft(week, dayNum) {
-      const key = getDraftKey(week, dayNum);
+      const key = `${week}_${dayNum}`;
+      const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
       if (!state.dayDrafts[key]) {
-        const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
         state.dayDrafts[key] = {
           skipped: false,
           notes: '',
@@ -1396,13 +1572,12 @@
             const hydrated = lookupLatestWeightAndReps(ex.name, ex.defaultWeight, ex.defaultReps);
             return {
               id: ex.id,
-              baseId: ex.id,
               name: ex.name,
               muscle: ex.muscle,
               cue: ex.cue,
-              swaps: [...(ex.swaps || [])],
-              superset: false,
+              swaps: ex.swaps || [],
               effort: 3,
+              superset: false,
               sets: Array.from({ length: ex.sets }, () => ({
                 weight: hydrated.weight,
                 reps: hydrated.reps,
@@ -1416,15 +1591,8 @@
       return state.dayDrafts[key];
     }
 
-    function getLoggedSessionForWeekDay(week, dayNum) {
-      return [...state.workoutHistory]
-        .reverse()
-        .find(w => Number(w.week) === Number(week) && Number(w.dayNum) === Number(dayNum));
-    }
-
-    function getCoachRoutineGuidance(week, dayNum) {
-      const wave = WAVE_GUIDANCE[week] || WAVE_GUIDANCE[1];
-      const recent = state.workoutHistory.slice(-3);
+    function getCoachRoutineGuidance() {
+      const recent = state.workoutHistory.slice(-2);
       let maxEffortCount = 0;
       recent.forEach(w => {
         (w.exercises || []).forEach(ex => {
@@ -1432,22 +1600,12 @@
         });
       });
       if (maxEffortCount >= 3) {
-        return {
-          badge: '⚠️ Fatigue Check',
-          color: 'text-amber-300',
-          summary: `${wave.label} (${wave.targetRpe}) — Multiple Effort 5/5 sets logged recently. Hold current loads today and focus on crisp form rather than forcing weight jumps.`
-        };
+        return 'Coach Chad Fatigue Note: You logged multiple 5/5 max-effort sets recently—keep 1–2 reps in reserve today unless warm-ups feel explosive.';
       }
-      return {
-        badge: '✅ Ready to Push',
-        color: 'text-emerald-300',
-        summary: `${wave.label} (${wave.targetRpe}) — ${wave.tip}`
-      };
+      const wave = WAVE_GUIDANCE[state.currentWeek] || WAVE_GUIDANCE[1];
+      return `${wave.label} (${wave.targetRpe}): ${wave.tip}`;
     }
 
-    // =========================================================================
-    // 6. TAB 1: WORKOUT RENDER & ACTIONS
-    // =========================================================================
     function renderWorkoutTab() {
       const container = document.getElementById('mainContent');
       if (!container) return;
@@ -1456,110 +1614,77 @@
       const dayNum = state.selectedDay || 1;
       const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
       const draft = getOrCreateDayDraft(week, dayNum);
-      const loggedSession = getLoggedSessionForWeekDay(week, dayNum);
-      const guidance = getCoachRoutineGuidance(week, dayNum);
-      const elapsedSec = Math.floor(getStopwatchElapsedMs() / 1000);
+      const sec = getElapsedStopwatchSeconds();
 
-      // Top 5-Day Selector Tiles
-      const tilesHtml = DEFAULT_SPLIT.map(d => {
-        const dDraft = getOrCreateDayDraft(week, d.dayNum);
-        const isCompleted = Boolean(getLoggedSessionForWeekDay(week, d.dayNum));
-        const isSkipped = Boolean(dDraft.skipped);
+      const loggedForWeekDay = state.workoutHistory.find(
+        w => Number(w.week) === week && Number(w.dayNum) === dayNum
+      );
+
+      const dayTilesHtml = DEFAULT_SPLIT.map(d => {
+        const dDraft = state.dayDrafts[`${week}_${d.dayNum}`];
+        const isCompleted = state.workoutHistory.some(w => Number(w.week) === week && Number(w.dayNum) === d.dayNum);
+        const isSkipped = Boolean(dDraft?.skipped);
         const isActive = d.dayNum === dayNum;
-        let statusBadge = '';
-        if (isCompleted) statusBadge = `<span class="text-emerald-400 font-black">✓</span>`;
-        else if (isSkipped) statusBadge = `<span class="text-amber-400 font-black">⏭</span>`;
         return `
           <button onclick="selectWorkoutDay(${d.dayNum})" class="day-tile ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''} ${isSkipped ? 'skipped' : ''}">
-            <div class="text-[10px] font-bold text-slate-400">W${week} D${d.dayNum} ${statusBadge}</div>
-            <div class="text-[11px] font-extrabold text-white truncate mt-0.5">${escapeHtml(d.shortTitle)}</div>
+            <div class="text-[10px] font-extrabold ${isActive ? 'text-emerald-300' : 'text-slate-400'}">
+              W${week} D${d.dayNum} ${isCompleted ? '✓' : isSkipped ? '⏭' : ''}
+            </div>
+            <div class="text-[11px] font-black text-white truncate mt-0.5">${escapeHtml(d.shortTitle)}</div>
           </button>
         `;
       }).join('');
 
-      // Session Timer Banner
-      let timerButtonsHtml = '';
-      if (state.stopwatchRunning) {
-        timerButtonsHtml = `
-          <button class="btn-secondary !border-amber-400/40 !text-amber-300" onclick="pauseWorkoutTimer()">⏸ Pause</button>
-          <button class="btn-secondary" onclick="resetWorkoutTimer()">Reset</button>
-        `;
-      } else if (elapsedSec > 0) {
-        timerButtonsHtml = `
-          <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">▶ Resume</button>
-          <button class="btn-secondary" onclick="resetWorkoutTimer()">Reset</button>
-        `;
-      } else {
-        timerButtonsHtml = `
-          <button class="btn-primary" onclick="startOrResumeWorkoutTimer()">▶ Start Workout</button>
-        `;
-      }
-
-      // Exercise Cards
       const exercisesHtml = draft.exercises.map((ex, exIdx) => {
-        const prevEx = exIdx > 0 ? draft.exercises[exIdx - 1] : null;
-        const nextEx = exIdx < draft.exercises.length - 1 ? draft.exercises[exIdx + 1] : null;
-        const isPairedWithPrev = Boolean(ex.superset && prevEx && prevEx.superset);
-        const isPairedWithNext = Boolean(ex.superset && nextEx && nextEx.superset);
+        const setsHtml = ex.sets.map((s, sIdx) => `
+          <div class="grid grid-cols-[34px_1fr_1fr_38px_24px] gap-1.5 items-center py-1">
+            <button onclick="promptToggleWarmupSet(${exIdx}, ${sIdx})" class="h-8 rounded-lg text-xs font-extrabold border ${
+              s.warmup
+                ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                : 'bg-slate-900 border-slate-700/80 text-slate-300'
+            }">${s.warmup ? 'W' : sIdx + 1}</button>
 
-        const setsHtml = ex.sets.map((s, sIdx) => {
-          const workingNum = ex.sets.slice(0, sIdx + 1).filter(item => !item.warmup).length;
-          const setBadgeLabel = s.warmup ? 'W' : String(workingNum);
-          return `
-            <div class="grid grid-cols-[34px_1fr_1fr_36px_28px] gap-1.5 items-center py-1">
-              <button onclick="confirmToggleWarmupSet(${exIdx}, ${sIdx})" title="Toggle Warm-up Set" class="h-8 rounded-lg font-extrabold text-xs border ${
-                s.warmup
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
-                  : 'bg-slate-900 border-slate-700/80 text-slate-300'
-              }">${setBadgeLabel}</button>
-              <input type="number" inputmode="decimal" step="any" class="input-dark !py-1.5 !px-2 text-center font-bold text-sm"
-                value="${s.weight}" onchange="updateSetField(${exIdx}, ${sIdx}, 'weight', this.value)" placeholder="lbs" />
-              <input type="number" inputmode="numeric" class="input-dark !py-1.5 !px-2 text-center font-bold text-sm"
-                value="${s.reps}" onchange="updateSetField(${exIdx}, ${sIdx}, 'reps', this.value)" placeholder="reps" />
-              <button onclick="toggleSetDone(${exIdx}, ${sIdx})" class="h-8 rounded-lg font-black text-sm border transition-all ${
-                s.done
-                  ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                  : 'bg-slate-900 border-slate-700 text-slate-400'
-              }">✓</button>
-              <button onclick="confirmRemoveSet(${exIdx}, ${sIdx})" class="h-8 rounded-lg text-xs text-slate-500 hover:text-red-400">✕</button>
-            </div>
-          `;
-        }).join('');
+            <input type="number" step="any" inputmode="decimal" class="input-dark !py-1.5 !px-2 text-center font-extrabold text-sm"
+              value="${s.weight}" onchange="updateWorkoutSetField(${exIdx}, ${sIdx}, 'weight', this.value)" />
 
-        const effortHtml = [1, 2, 3, 4, 5].map(val => `
-          <button onclick="setExerciseEffort(${exIdx}, ${val})" class="effort-pill ${Number(ex.effort) === val ? 'selected' : ''}">${val}</button>
+            <input type="number" inputmode="numeric" class="input-dark !py-1.5 !px-2 text-center font-extrabold text-sm"
+              value="${s.reps}" onchange="updateWorkoutSetField(${exIdx}, ${sIdx}, 'reps', this.value)" />
+
+            <button onclick="toggleWorkoutSetDone(${exIdx}, ${sIdx})" class="h-8 rounded-lg font-black text-sm border transition-all ${
+              s.done
+                ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                : 'bg-slate-900 border-slate-700 text-slate-400'
+            }">✓</button>
+
+            <button onclick="confirmRemoveSet(${exIdx}, ${sIdx})" class="text-slate-500 hover:text-red-400 text-xs font-bold text-center">✕</button>
+          </div>
         `).join('');
 
         return `
-          ${isPairedWithPrev ? `<div class="text-center text-[10px] font-extrabold text-sky-300 tracking-wider -my-1">⚡ SUPERSET PAIRED</div>` : ''}
-          <div class="card ${ex.superset ? '!border-sky-400/45' : ''} ${isPairedWithNext ? '!mb-1' : ''}">
+          <div class="card space-y-2.5 ${ex.superset ? '!border-amber-400/45' : ''}">
             <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <h4 class="font-extrabold text-sm text-white leading-snug">${escapeHtml(ex.name)}</h4>
-                  ${ex.superset ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-extrabold">SS</span>` : ''}
+                  <h3 class="text-sm font-black text-white leading-snug">${escapeHtml(ex.name)}</h3>
+                  ${ex.superset ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-extrabold text-amber-300">⚡ SS</span>` : ''}
                 </div>
                 <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(ex.muscle || '')}</div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button onclick="moveExercise(${exIdx}, -1)" ${exIdx === 0 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-700 text-xs text-slate-300 disabled:opacity-30">↑</button>
-                <button onclick="moveExercise(${exIdx}, 1)" ${exIdx === draft.exercises.length - 1 ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-700 text-xs text-slate-300 disabled:opacity-30">↓</button>
-                <button onclick="openExerciseCueModal(${exIdx})" class="w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-700 text-xs font-bold text-sky-300">i</button>
-                <button onclick="confirmRemoveExercise(${exIdx})" class="w-7 h-7 rounded-lg bg-slate-800/90 border border-slate-700 text-xs text-red-300">✕</button>
+                <button onclick="moveExerciseOrder(${exIdx}, -1)" class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300" ${exIdx === 0 ? 'disabled style="opacity:0.35"' : ''}>↑</button>
+                <button onclick="moveExerciseOrder(${exIdx}, 1)" class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300" ${exIdx === draft.exercises.length - 1 ? 'disabled style="opacity:0.35"' : ''}>↓</button>
+                <button onclick="openExerciseCueModal(${exIdx})" class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold text-sky-300">i</button>
+                <button onclick="confirmRemoveExercise(${exIdx})" class="w-7 h-7 rounded-lg bg-red-500/15 border border-red-400/35 text-xs font-bold text-red-300">✕</button>
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5 mt-2.5 flex-wrap">
-              <button onclick="openSwapExerciseModal(${exIdx})" class="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-slate-200">⇄ Swap</button>
-              <button onclick="toggleSuperset(${exIdx})" class="px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
-                ex.superset
-                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-300'
-                  : 'bg-slate-800/90 border-slate-700 text-slate-300'
-              }">⚡ SS</button>
-              <button onclick="openExercisePRModal('${escapeHtml(ex.name).replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-emerald-300">📈 PR</button>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button onclick="openExerciseSwapModal(${exIdx})" class="btn-secondary !py-1 !px-2.5 text-[11px]">⇄ Swap</button>
+              <button onclick="toggleExerciseSuperset(${exIdx})" class="btn-secondary !py-1 !px-2.5 text-[11px] ${ex.superset ? '!border-amber-400/50 !text-amber-300' : ''}">⚡ SS</button>
+              <button onclick="openExercisePRModal('${escapeHtml(ex.name).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-2.5 text-[11px]">📈 PR</button>
             </div>
 
-            <div class="grid grid-cols-[34px_1fr_1fr_36px_28px] gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-3 pb-1 border-b border-slate-800">
+            <div class="grid grid-cols-[34px_1fr_1fr_38px_24px] gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-0.5">
               <div class="text-center">Set</div>
               <div class="text-center">Lbs</div>
               <div class="text-center">Reps</div>
@@ -1567,13 +1692,15 @@
               <div></div>
             </div>
 
-            <div class="mt-1">${setsHtml}</div>
+            <div>${setsHtml}</div>
 
-            <div class="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-800/90">
-              <button onclick="addSetToExercise(${exIdx})" class="text-xs font-extrabold text-emerald-400">+ Add Set</button>
+            <div class="flex items-center justify-between pt-1.5 border-t border-slate-800/90 gap-2">
+              <button onclick="addWorkoutSet(${exIdx})" class="text-xs font-extrabold text-emerald-400">+ Add Set</button>
               <div class="flex items-center gap-1">
-                <span class="text-[10px] font-bold text-slate-400 mr-1">Effort</span>
-                ${effortHtml}
+                <span class="text-[11px] text-slate-400 font-semibold mr-1">Effort</span>
+                ${[1, 2, 3, 4, 5].map(lvl => `
+                  <button onclick="setExerciseEffort(${exIdx}, ${lvl})" class="effort-pill ${Number(ex.effort) === lvl ? 'selected' : ''}">${lvl}</button>
+                `).join('')}
               </div>
             </div>
           </div>
@@ -1582,69 +1709,71 @@
 
       container.innerHTML = `
         <div class="space-y-3">
-          <!-- 5-Day Selector Tiles -->
-          <div class="grid grid-cols-5 gap-1.5">${tilesHtml}</div>
+          <!-- Top 5-Day Selector Tiles -->
+          <div class="grid grid-cols-5 gap-1.5">${dayTilesHtml}</div>
 
-          <!-- Session Timer Banner -->
+          <!-- Session Stopwatch Banner -->
           <div class="card !py-2.5 !px-3.5 flex items-center justify-between gap-2">
             <div>
-              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Session Stopwatch</div>
-              <div id="workoutBannerClock" class="text-lg font-black text-white tabular-nums">${formatSecondsMMSS(elapsedSec)}</div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Session Stopwatch</div>
+              <div id="bannerStopwatchDisplay" class="text-xl font-black text-white tracking-tight mt-0.5">${formatSecondsMMSS(sec)}</div>
             </div>
-            <div class="flex items-center gap-1.5">${timerButtonsHtml}</div>
+            <div class="flex items-center gap-1.5">
+              ${sec > 0 ? `<button onclick="resetStopwatch()" class="btn-secondary !py-2 !px-2.5 text-xs">Reset</button>` : ''}
+              <button onclick="toggleStopwatch()" class="btn-primary !py-2 !px-3.5 text-xs">
+                ${state.stopwatchRunning ? '⏸ Pause' : sec > 0 ? '▶ Resume' : '▶ Start Workout'}
+              </button>
+            </div>
           </div>
 
-          <!-- Day Header, Week Stepper & Collapsible Warm-Up -->
-          <div class="card">
+          <!-- Day Header, Week Stepper & Warm-Up/Coach Guidance -->
+          <div class="card space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 bg-slate-900/90 border border-slate-700/80 rounded-xl px-2 py-1">
-                <button onclick="stepWorkoutWeek(-1)" class="px-1.5 text-sm font-black text-slate-300">‹</button>
-                <span class="text-xs font-extrabold text-emerald-400">W${week} D${dayNum}</span>
-                <button onclick="stepWorkoutWeek(1)" class="px-1.5 text-sm font-black text-slate-300">›</button>
+              <div class="inline-flex items-center gap-2 bg-slate-900 border border-slate-700/80 rounded-full px-2.5 py-1">
+                <button onclick="stepWorkoutWeek(-1)" class="text-xs font-black text-slate-300 px-1">‹</button>
+                <span class="text-xs font-black text-emerald-400">W${week} D${dayNum}</span>
+                <button onclick="stepWorkoutWeek(1)" class="text-xs font-black text-slate-300 px-1">›</button>
               </div>
-              <button onclick="openSwapRoutineModal()" class="btn-secondary !py-1.5 !px-2.5 text-xs">⇄ Swap Routine</button>
+              <button onclick="openRoutineSwapModal()" class="btn-secondary !py-1.5 !px-3 text-xs">⇄ Swap Routine</button>
             </div>
 
-            <h2 class="text-base font-black text-white mt-2.5">${escapeHtml(template.title)}</h2>
-
-            ${loggedSession ? `
-              <div class="mt-2.5 p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between gap-2">
-                <div class="text-xs text-emerald-200 font-semibold">✓ Logged on ${formatDisplayDate(loggedSession.date)}</div>
-                <button onclick="switchTab('progress')" class="text-xs font-extrabold text-emerald-400 underline">View Log</button>
-              </div>
-            ` : ''}
+            <div class="text-base font-black text-white leading-snug">${escapeHtml(template.title)}</div>
 
             ${draft.skipped ? `
-              <div class="mt-2.5 p-2.5 rounded-xl bg-amber-500/12 border border-amber-400/35 flex items-center justify-between gap-2">
-                <div class="text-xs text-amber-200 font-semibold">⏭ Marked Skipped for Week ${week}</div>
-                <button onclick="toggleSkipCurrentDay(false)" class="text-xs font-extrabold text-amber-300 underline">Undo Skip</button>
+              <div class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between text-xs">
+                <span class="text-amber-300 font-bold">⏭ Marked as Skipped for Week ${week}</span>
+                <button onclick="toggleSkipDay(false)" class="font-extrabold text-white underline">Undo Skip</button>
               </div>
             ` : ''}
 
-            <div class="mt-3 pt-2.5 border-t border-slate-800">
-              <button onclick="toggleWarmupSection()" class="w-full flex items-center justify-between text-left text-xs font-bold text-slate-300">
-                <span>🔥 Warm-Up &amp; Coach Chad Wave Guidance</span>
-                <span class="text-emerald-400 font-extrabold">${state.warmupOpen ? 'Hide ▲' : 'Show ▼'}</span>
-              </button>
-              ${state.warmupOpen ? `
-                <div class="mt-2.5 space-y-2 text-xs">
-                  <div class="sub-card text-slate-300"><span class="font-bold text-amber-300">Warm-Up:</span> ${escapeHtml(template.warmup)}</div>
-                  <div class="sub-card text-slate-300"><span class="font-bold ${guidance.color}">${guidance.badge}:</span> ${escapeHtml(guidance.summary)}</div>
-                </div>
-              ` : ''}
-            </div>
+            ${loggedForWeekDay ? `
+              <div class="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-400/35 flex items-center justify-between text-xs">
+                <span class="text-emerald-300 font-bold">✓ Logged on ${formatDisplayDate(loggedForWeekDay.date)}</span>
+                <button onclick="openLoggedWeekPreviewModal('${loggedForWeekDay.id}')" class="font-extrabold text-white underline">View Log</button>
+              </div>
+            ` : ''}
+
+            <button onclick="toggleWarmupSection()" class="w-full pt-2 border-t border-slate-800 flex items-center justify-between text-xs font-bold text-slate-300">
+              <span>🔥 Warm-Up &amp; Coach Chad Wave Guidance</span>
+              <span class="text-emerald-400">${state.warmupOpen ? 'Hide ▲' : 'Show ▼'}</span>
+            </button>
+
+            ${state.warmupOpen ? `
+              <div class="sub-card space-y-2 text-xs text-slate-300">
+                <div><span class="font-extrabold text-amber-300">Warm-Up:</span> ${escapeHtml(template.warmup)}</div>
+                <div class="text-emerald-300/95"><span class="font-extrabold">Coach Chad:</span> ${escapeHtml(getCoachRoutineGuidance())}</div>
+              </div>
+            ` : ''}
           </div>
 
           <!-- Exercise Cards -->
           ${exercisesHtml}
 
-          <!-- Session Notes & Complete Workout -->
-          <div class="card space-y-3">
-            <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1">Session Notes</label>
-              <textarea rows="2" class="input-dark text-xs" placeholder="How did energy, joints, and top sets feel?"
-                onchange="updateDayNotes(this.value)">${escapeHtml(draft.notes || '')}</textarea>
-            </div>
+          <!-- Session Notes & Complete Button -->
+          <div class="card space-y-2.5">
+            <label class="block text-xs font-bold text-slate-300">Session Notes</label>
+            <textarea rows="2" class="input-dark text-xs" placeholder="Energy, pumps, joint feel, or adjustments..."
+              onchange="updateDayNotes(this.value)">${escapeHtml(draft.notes || '')}</textarea>
             <button onclick="promptCompleteWorkout()" class="btn-primary w-full !py-3 text-sm">✓ Complete &amp; Save Workout</button>
           </div>
         </div>
@@ -1675,91 +1804,77 @@
     function updateDayNotes(val) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       draft.notes = val;
-      saveStateLocally();
+      saveStateLocally(false);
     }
 
-    function updateSetField(exIdx, setIdx, field, rawVal) {
+    function updateWorkoutSetField(exIdx, setIdx, field, rawVal) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex || !ex.sets[setIdx]) return;
-      const num = Number(rawVal);
-      if (isNaN(num) || num < 0) return;
-      ex.sets[setIdx][field] = num;
+      const val = Number(rawVal) || 0;
+      ex.sets[setIdx][field] = val;
 
-      // Downward cascade to subsequent unchecked working sets
+      // Cascade downward to subsequent unchecked working sets
       if (!ex.sets[setIdx].warmup) {
         for (let i = setIdx + 1; i < ex.sets.length; i++) {
           if (!ex.sets[i].done && !ex.sets[i].warmup) {
-            ex.sets[i][field] = num;
+            ex.sets[i][field] = val;
           }
         }
-      }
-
-      // Persist working target weight/reps
-      if (!ex.sets[setIdx].warmup) {
-        state.swapTargets[ex.name] = {
+        const canon = getCanonicalExerciseName(ex.name);
+        state.swapTargets[canon] = {
           weight: ex.sets[setIdx].weight,
           reps: ex.sets[setIdx].reps
         };
       }
-
       saveStateLocally();
       renderWorkoutTab();
     }
 
-    function toggleSetDone(exIdx, setIdx) {
+    function toggleWorkoutSetDone(exIdx, setIdx) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex || !ex.sets[setIdx]) return;
-      const newDone = !ex.sets[setIdx].done;
-      ex.sets[setIdx].done = newDone;
-
-      const elapsed = getStopwatchElapsedMs();
-      const shouldPromptTimer = newDone && !state.stopwatchRunning && !timerPromptDismissedThisSession;
-
+      const nextDone = !ex.sets[setIdx].done;
+      ex.sets[setIdx].done = nextDone;
       saveStateLocally();
       renderWorkoutTab();
 
-      if (shouldPromptTimer) {
-        openSessionTimerReminderModal(elapsed);
+      // Once-per-session smart timer reminder if user checks a set while timer isn't running
+      if (nextDone && !state.stopwatchRunning && !timerPromptDismissedThisSession) {
+        const sec = getElapsedStopwatchSeconds();
+        const isPaused = sec > 0;
+        openModal(`
+          <h3 class="text-base font-extrabold text-white mb-1">${isPaused ? '⏸ Workout Timer is Paused' : '⏱ Start Workout Timer?'}</h3>
+          <p class="text-xs text-slate-300 mb-4">${
+            isPaused
+              ? `Your session stopwatch is paused at ${formatSecondsMMSS(sec)}. Would you like to resume it?`
+              : 'Your session stopwatch has not been started yet. Would you like to start tracking your workout duration?'
+          }</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary w-full" onclick="dismissTimerReminderForSession()">Not Now</button>
+            <button class="btn-primary w-full" onclick="confirmStartTimerFromPrompt()">${isPaused ? '▶ Resume Timer' : '▶ Start Timer'}</button>
+          </div>
+        `);
       }
     }
 
-    function confirmToggleWarmupSet(exIdx, setIdx) {
-      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
-      const ex = draft.exercises[exIdx];
-      if (!ex || !ex.sets[setIdx]) return;
-      const currentlyWarmup = Boolean(ex.sets[setIdx].warmup);
-      openModal(`
-        <h3 class="text-base font-extrabold text-white mb-1">${currentlyWarmup ? 'Convert to Working Set?' : 'Mark as Warm-Up Set (W)?'}</h3>
-        <p class="text-xs text-slate-300 mb-4">${
-          currentlyWarmup
-            ? 'This set will count toward working volume, PRs, and downward weight cascades.'
-            : 'Warm-up sets (W) are excluded from PRs and working set volume.'
-        }</p>
-        <div class="grid grid-cols-2 gap-2">
-          <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
-          <button class="btn-primary w-full" onclick="applyToggleWarmupSet(${exIdx}, ${setIdx})">Confirm</button>
-        </div>
-      `);
-    }
-
-    function applyToggleWarmupSet(exIdx, setIdx) {
-      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
-      const ex = draft.exercises[exIdx];
-      if (ex && ex.sets[setIdx]) {
-        ex.sets[setIdx].warmup = !ex.sets[setIdx].warmup;
-        saveStateLocally();
-      }
+    function dismissTimerReminderForSession() {
+      timerPromptDismissedThisSession = true;
       closeModal();
-      renderWorkoutTab();
     }
 
-    function addSetToExercise(exIdx) {
+    function confirmStartTimerFromPrompt() {
+      timerPromptDismissedThisSession = true;
+      closeModal();
+      if (!state.stopwatchRunning) toggleStopwatch();
+    }
+
+    function addWorkoutSet(exIdx) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex) return;
-      const last = ex.sets[ex.sets.length - 1] || { weight: 45, reps: 10 };
+      const last = ex.sets[ex.sets.length - 1] || { weight: 45, reps: 10, warmup: false };
       ex.sets.push({ weight: last.weight, reps: last.reps, done: false, warmup: false });
       saveStateLocally();
       renderWorkoutTab();
@@ -1769,15 +1884,15 @@
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex || ex.sets.length <= 1) {
-        showToast('At least 1 set is required.');
+        showToast('At least 1 set must remain.');
         return;
       }
       openModal(`
-        <h3 class="text-base font-extrabold text-white mb-1">Delete Set ${setIdx + 1}?</h3>
+        <h3 class="text-base font-extrabold text-white mb-1">Remove Set #${setIdx + 1}?</h3>
         <p class="text-xs text-slate-300 mb-4">Remove this set from ${escapeHtml(ex.name)}?</p>
         <div class="grid grid-cols-2 gap-2">
           <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
-          <button class="btn-danger w-full" onclick="applyRemoveSet(${exIdx}, ${setIdx})">Delete Set</button>
+          <button class="btn-danger w-full" onclick="applyRemoveSet(${exIdx}, ${setIdx})">Remove Set</button>
         </div>
       `);
     }
@@ -1793,18 +1908,49 @@
       renderWorkoutTab();
     }
 
-    function setExerciseEffort(exIdx, val) {
+    function promptToggleWarmupSet(exIdx, setIdx) {
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
+      const ex = draft.exercises[exIdx];
+      const s = ex?.sets?.[setIdx];
+      if (!s) return;
+      const makingWarmup = !s.warmup;
+      openModal(`
+        <h3 class="text-base font-extrabold text-white mb-1">${makingWarmup ? 'Mark as Warm-Up Set (W)?' : 'Convert Back to Working Set?'}</h3>
+        <p class="text-xs text-slate-300 mb-4">${
+          makingWarmup
+            ? 'Warm-up sets stay logged in your session but are excluded from working volume and PR calculations.'
+            : 'This set will count toward working volume and PRs.'
+        }</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
+          <button class="btn-primary w-full" onclick="applyToggleWarmupSet(${exIdx}, ${setIdx})">Confirm</button>
+        </div>
+      `);
+    }
+
+    function applyToggleWarmupSet(exIdx, setIdx) {
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
+      const s = draft.exercises?.[exIdx]?.sets?.[setIdx];
+      if (s) {
+        s.warmup = !s.warmup;
+        saveStateLocally();
+      }
+      closeModal();
+      renderWorkoutTab();
+    }
+
+    function setExerciseEffort(exIdx, lvl) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       if (draft.exercises[exIdx]) {
-        draft.exercises[exIdx].effort = val;
+        draft.exercises[exIdx].effort = lvl;
         saveStateLocally();
         renderWorkoutTab();
       }
     }
 
-    function moveExercise(exIdx, dir) {
+    function moveExerciseOrder(exIdx, delta) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
-      const targetIdx = exIdx + dir;
+      const targetIdx = exIdx + delta;
       if (targetIdx < 0 || targetIdx >= draft.exercises.length) return;
       const temp = draft.exercises[exIdx];
       draft.exercises[exIdx] = draft.exercises[targetIdx];
@@ -1813,24 +1959,18 @@
       renderWorkoutTab();
     }
 
-    function toggleSuperset(exIdx) {
+    function toggleExerciseSuperset(exIdx) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex) return;
-      ex.superset = !ex.superset;
-      // Enforce max 2 consecutive exercises in a superset group
-      let streak = 0;
-      for (let i = 0; i < draft.exercises.length; i++) {
-        if (draft.exercises[i].superset) {
-          streak++;
-          if (streak > 2) {
-            draft.exercises[i].superset = false;
-            showToast('Supersets pair up to 2 exercises.');
-          }
-        } else {
-          streak = 0;
+      if (!ex.superset) {
+        const currentCount = draft.exercises.filter(e => e.superset).length;
+        if (currentCount >= 2) {
+          showToast('Superset pair already has 2 exercises.');
+          return;
         }
       }
+      ex.superset = !ex.superset;
       saveStateLocally();
       renderWorkoutTab();
     }
@@ -1840,8 +1980,8 @@
       const ex = draft.exercises[exIdx];
       if (!ex) return;
       openModal(`
-        <h3 class="text-base font-extrabold text-white mb-1">Remove Exercise Today?</h3>
-        <p class="text-xs text-slate-300 mb-4">Drop <span class="font-bold text-white">${escapeHtml(ex.name)}</span> from today's session? It will return automatically in future cycles.</p>
+        <h3 class="text-base font-extrabold text-white mb-1">Remove Exercise for Today?</h3>
+        <p class="text-xs text-slate-300 mb-4">Drop <b>${escapeHtml(ex.name)}</b> from today's session? It will return automatically in your next cycle.</p>
         <div class="grid grid-cols-2 gap-2">
           <button class="btn-secondary w-full" onclick="closeModal()">Cancel</button>
           <button class="btn-danger w-full" onclick="applyRemoveExercise(${exIdx})">Remove</button>
@@ -1855,6 +1995,7 @@
       saveStateLocally();
       closeModal();
       renderWorkoutTab();
+      showToast('Exercise removed for today.');
     }
 
     function openExerciseCueModal(exIdx) {
@@ -1863,22 +2004,23 @@
       if (!ex) return;
       openModal(`
         <div class="flex items-center justify-between mb-2">
-          <h3 class="text-base font-extrabold text-white">${escapeHtml(ex.name)}</h3>
+          <h3 class="text-base font-extrabold text-white">ℹ️ ${escapeHtml(ex.name)}</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
         <div class="text-xs text-emerald-400 font-bold mb-2">${escapeHtml(ex.muscle || '')}</div>
-        <p class="text-xs text-slate-200 leading-relaxed sub-card">${escapeHtml(ex.cue || 'Control the eccentric, brace core, and drive smoothly through full range of motion.')}</p>
+        <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(ex.cue || 'Control the eccentric, maintain bracing, and drive smoothly through full range of motion.')}</p>
       `);
     }
 
-    function openSwapExerciseModal(exIdx) {
+    function openExerciseSwapModal(exIdx) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex) return;
-      const optionsHtml = (ex.swaps || []).map(opt => `
-        <button onclick="applyExerciseSwap(${exIdx}, '${escapeHtml(opt).replace(/'/g, "\\'")}')" class="w-full text-left sub-card hover:border-emerald-400/50 flex items-center justify-between">
-          <span class="text-xs font-bold text-white">${escapeHtml(opt)}</span>
-          <span class="text-xs text-emerald-400 font-extrabold">Use →</span>
+
+      const optionsHtml = (ex.swaps || []).map(sw => `
+        <button onclick="attemptExerciseSwap(${exIdx}, '${escapeHtml(sw).replace(/'/g, "\\'")}')" class="w-full text-left sub-card hover:border-emerald-400/50 flex items-center justify-between">
+          <span class="text-xs font-bold text-white">${escapeHtml(sw)}</span>
+          <span class="text-xs text-emerald-400 font-extrabold">Select →</span>
         </button>
       `).join('');
 
@@ -1886,59 +2028,68 @@
         <div class="flex items-center justify-between mb-2">
           <div>
             <h3 class="text-base font-extrabold text-white">⇄ Swap Exercise (Today Only)</h3>
-            <p class="text-xs text-slate-400">Replacing: ${escapeHtml(ex.name)}</p>
+            <p class="text-xs text-slate-400">Replacing ${escapeHtml(ex.name)}</p>
           </div>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <div class="space-y-2 mt-3">${optionsHtml}</div>
-        <div class="mt-3 pt-3 border-t border-slate-800">
-          <label class="block text-xs font-bold text-slate-300 mb-1">Or Enter Custom Variation</label>
+        <div class="space-y-1.5 mb-3">${optionsHtml}</div>
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <label class="block text-xs font-bold text-slate-300">Or Enter Custom Exercise</label>
           <div class="flex gap-2">
-            <input id="customSwapInput" class="input-dark text-xs" placeholder="e.g., Landmine Press" />
-            <button class="btn-primary shrink-0" onclick="applyExerciseSwap(${exIdx}, document.getElementById('customSwapInput').value)">Swap</button>
+            <input id="customSwapInput" class="input-dark text-xs" placeholder="e.g., Cable Chest Press" />
+            <button onclick="attemptExerciseSwap(${exIdx}, document.getElementById('customSwapInput').value)" class="btn-primary shrink-0">Use</button>
           </div>
+          <button onclick="askCoachForSwap(${exIdx})" class="btn-secondary w-full !border-sky-400/40 !text-sky-300 mt-1">🧠 Ask Coach Chad for Another Option</button>
         </div>
-        <button onclick="askCoachForSwap(${exIdx})" class="btn-secondary w-full mt-3 !border-emerald-400/40 !text-emerald-300">🧠 Ask Coach Chad for Another Option</button>
       `);
     }
 
-    function applyExerciseSwap(exIdx, newNameRaw, forceDuplicate = false) {
+    function attemptExerciseSwap(exIdx, newNameRaw) {
       const newName = String(newNameRaw || '').trim();
-      if (!newName) return;
+      if (!newName) {
+        showToast('Enter or select an exercise name.');
+        return;
+      }
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
+      const duplicate = draft.exercises.find((e, idx) => idx !== exIdx && areExercisesSimilar(e.name, newName));
+      if (duplicate) {
+        openModal(`
+          <h3 class="text-base font-extrabold text-amber-300 mb-1">⚠️ Already Queued Today</h3>
+          <p class="text-xs text-slate-300 mb-4"><b>${escapeHtml(duplicate.name)}</b> is already in today's workout. Do you still want to swap to <b>${escapeHtml(newName)}</b>?</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary w-full" onclick="openExerciseSwapModal(${exIdx})">Choose Another</button>
+            <button class="btn-primary w-full" onclick="applyExerciseSwap(${exIdx}, '${escapeHtml(newName).replace(/'/g, "\\'")}')">Swap Anyway</button>
+          </div>
+        `);
+        return;
+      }
+      applyExerciseSwap(exIdx, newName);
+    }
+
+    function applyExerciseSwap(exIdx, newName) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const ex = draft.exercises[exIdx];
       if (!ex) return;
 
-      // Same-day duplicate alert
-      if (!forceDuplicate) {
-        const dup = draft.exercises.find((other, idx) => idx !== exIdx && areExercisesSimilar(other.name, newName));
-        if (dup) {
-          openModal(`
-            <h3 class="text-base font-extrabold text-amber-300 mb-1">⚠️ Already Queued Today</h3>
-            <p class="text-xs text-slate-300 mb-4"><span class="font-bold text-white">${escapeHtml(dup.name)}</span> is already in today's workout. Swap anyway?</p>
-            <div class="grid grid-cols-2 gap-2">
-              <button class="btn-secondary w-full" onclick="openSwapExerciseModal(${exIdx})">Pick Another</button>
-              <button class="btn-primary w-full" onclick="applyExerciseSwap(${exIdx}, '${escapeHtml(newName).replace(/'/g, "\\'")}', true)">Swap Anyway</button>
-            </div>
-          `);
-          return;
+      // Auto-link PR alias if matching an existing known exercise
+      const allKnown = new Set();
+      DEFAULT_SPLIT.forEach(d => d.exercises.forEach(e => { allKnown.add(e.name); (e.swaps || []).forEach(s => allKnown.add(s)); }));
+      state.workoutHistory.forEach(w => (w.exercises || []).forEach(e => allKnown.add(e.name)));
+      for (const known of allKnown) {
+        if (known !== newName && areExercisesSimilar(known, newName)) {
+          state.exerciseAliases[newName] = getCanonicalExerciseName(known);
+          break;
         }
-      }
-
-      // Auto-link matching custom variation to canonical name if similar
-      const existingCanon = Object.keys(state.swapTargets || {}).find(k => areExercisesSimilar(k, newName));
-      if (existingCanon && existingCanon !== newName && !state.exerciseAliases[newName]) {
-        state.exerciseAliases[newName] = getCanonicalExerciseName(existingCanon);
       }
 
       const hydrated = lookupLatestWeightAndReps(newName, ex.sets[0]?.weight || 45, ex.sets[0]?.reps || 10);
       ex.name = newName;
-      ex.sets = ex.sets.map(s => ({
-        ...s,
-        weight: hydrated.weight,
-        reps: hydrated.reps,
-        done: false
-      }));
+      ex.sets.forEach(s => {
+        if (!s.done) {
+          s.weight = hydrated.weight;
+          s.reps = hydrated.reps;
+        }
+      });
 
       saveStateLocally();
       closeModal();
@@ -1946,96 +2097,80 @@
       showToast(`Swapped to ${newName}`);
     }
 
-    function openSwapRoutineModal() {
-      const week = state.currentWeek || 1;
-      const dayNum = state.selectedDay || 1;
-      const draft = getOrCreateDayDraft(week, dayNum);
-      const dayBtns = DEFAULT_SPLIT.map(d => `
-        <button onclick="selectWorkoutDay(${d.dayNum}); closeModal();" class="w-full text-left sub-card flex items-center justify-between ${d.dayNum === dayNum ? '!border-emerald-400' : ''}">
-          <div>
-            <div class="text-xs font-extrabold text-white">Day ${d.dayNum} — ${escapeHtml(d.shortTitle)}</div>
-            <div class="text-[11px] text-slate-400">${escapeHtml(d.title)}</div>
-          </div>
-          <span class="text-xs font-bold text-emerald-400">${d.dayNum === dayNum ? 'Current' : 'Switch'}</span>
+    function openRoutineSwapModal() {
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
+      const dayButtons = DEFAULT_SPLIT.map(d => `
+        <button onclick="selectWorkoutDay(${d.dayNum}); closeModal();" class="w-full text-left sub-card flex items-center justify-between ${d.dayNum === state.selectedDay ? '!border-emerald-400' : ''}">
+          <span class="text-xs font-extrabold text-white">Day ${d.dayNum} — ${escapeHtml(d.title)}</span>
+          <span class="text-xs text-emerald-400 font-bold">${d.dayNum === state.selectedDay ? 'Current' : 'Switch'}</span>
         </button>
       `).join('');
 
       openModal(`
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between mb-2">
           <h3 class="text-base font-extrabold text-white">⇄ Swap Routine / Day Status</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <div class="space-y-2">${dayBtns}</div>
-        <div class="mt-3 pt-3 border-t border-slate-800">
-          ${draft.skipped
-            ? `<button onclick="toggleSkipCurrentDay(false); closeModal();" class="btn-primary w-full">↩ Undo Skip Day (Week ${week} Day ${dayNum})</button>`
-            : `<button onclick="toggleSkipCurrentDay(true); closeModal();" class="btn-danger w-full">⏭ Skip Day (Week ${week} Day ${dayNum})</button>`
-          }
-        </div>
+        <div class="space-y-1.5 mb-3">${dayButtons}</div>
+        <button onclick="toggleSkipDay(${!draft.skipped}); closeModal();" class="btn-secondary w-full !border-amber-400/40 !text-amber-300">
+          ${draft.skipped ? '↩ Undo Skip Day' : '⏭ Skip Day for Week ' + state.currentWeek}
+        </button>
       `);
     }
 
-    function toggleSkipCurrentDay(skipBool) {
+    function toggleSkipDay(skippedFlag) {
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
-      draft.skipped = Boolean(skipBool);
+      draft.skipped = skippedFlag;
       saveStateLocally();
       renderWorkoutTab();
-      showToast(skipBool ? 'Day marked skipped.' : 'Skip undone.');
+      showToast(skippedFlag ? 'Day marked as skipped.' : 'Skip undone.');
+    }
+
+    function openLoggedWeekPreviewModal(workoutId) {
+      const w = state.workoutHistory.find(item => item.id === workoutId);
+      if (!w) return;
+      const exHtml = (w.exercises || []).map(ex => `
+        <div class="sub-card text-xs">
+          <div class="font-extrabold text-white">${escapeHtml(ex.name)} <span class="text-slate-400">(Effort ${ex.effort || 3}/5)</span></div>
+          <div class="text-slate-300 mt-1">${(ex.sets || []).map(s => `${s.warmup ? '[W] ' : ''}${s.weight}×${s.reps}`).join(' • ')}</div>
+        </div>
+      `).join('');
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <h3 class="text-base font-extrabold text-white">${escapeHtml(w.title)}</h3>
+            <p class="text-xs text-slate-400">${formatDisplayDate(w.date)}${w.durationSec ? ` • ${formatSecondsMMSS(w.durationSec)}` : ''}</p>
+          </div>
+          <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
+        </div>
+        <div class="space-y-2 max-h-64 overflow-y-auto">${exHtml}</div>
+      `);
     }
 
     function promptCompleteWorkout() {
-      const week = state.currentWeek || 1;
-      const dayNum = state.selectedDay || 1;
-      const draft = getOrCreateDayDraft(week, dayNum);
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       let uncheckedCount = 0;
-      draft.exercises.forEach(ex => {
-        ex.sets.forEach(s => {
-          if (!s.done) uncheckedCount++;
-        });
-      });
+      draft.exercises.forEach(ex => ex.sets.forEach(s => { if (!s.done) uncheckedCount++; }));
 
       openModal(`
-        <div class="text-center py-1">
-          <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-400 flex items-center justify-center text-2xl mx-auto mb-2.5">🏋️</div>
-          <h3 class="text-base font-extrabold text-white mb-1">Complete &amp; Save Workout?</h3>
-          <p class="text-xs text-slate-300 mb-3">Log <span class="font-bold text-white">Week ${week} • Day ${dayNum}</span> to your Progress history and advance to the next day?</p>
-          ${uncheckedCount > 0 ? `
-            <div class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-semibold mb-4">
-              ⚠️ You still have <span class="font-extrabold">${uncheckedCount} unchecked set${uncheckedCount === 1 ? '' : 's'}</span>. Only checked sets (or all entered sets if none checked) will be saved.
-            </div>
-          ` : ''}
-          <div class="grid grid-cols-2 gap-2">
-            <button class="btn-secondary w-full" onclick="closeModal()">Go Back</button>
-            <button class="btn-primary w-full" onclick="completeWorkoutSession()">✓ Confirm &amp; Save</button>
-          </div>
+        <h3 class="text-base font-extrabold text-white mb-1">Confirm &amp; Save Workout?</h3>
+        ${uncheckedCount > 0 ? `<p class="text-xs text-amber-300 font-bold mb-2">⚠️ Note: ${uncheckedCount} set(s) are not checked off yet (all sets shown will still be saved).</p>` : ''}
+        <p class="text-xs text-slate-300 mb-4">Save this session to your Progress history and reset today's template for your next cycle?</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button class="btn-secondary w-full" onclick="closeModal()">Keep Editing</button>
+          <button class="btn-primary w-full" onclick="finalizeAndSaveWorkout()">Save Workout</button>
         </div>
       `);
     }
 
-    async function completeWorkoutSession() {
-      closeModal();
+    function finalizeAndSaveWorkout() {
       const week = state.currentWeek || 1;
       const dayNum = state.selectedDay || 1;
       const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
       const draft = getOrCreateDayDraft(week, dayNum);
-      const durationSec = Math.floor(getStopwatchElapsedMs() / 1000);
+      const durationSec = getElapsedStopwatchSeconds();
 
-      const hasAnyChecked = draft.exercises.some(ex => ex.sets.some(s => s.done));
-      const savedExercises = draft.exercises.map(ex => {
-        const chosenSets = hasAnyChecked ? ex.sets.filter(s => s.done) : ex.sets;
-        return {
-          name: ex.name,
-          muscle: ex.muscle,
-          effort: ex.effort || 3,
-          sets: chosenSets.map(s => ({
-            weight: Number(s.weight) || 0,
-            reps: Number(s.reps) || 0,
-            warmup: Boolean(s.warmup)
-          }))
-        };
-      }).filter(ex => ex.sets.length > 0);
-
-      const entry = {
+      const loggedEntry = {
         id: 'w_' + Date.now(),
         date: getTodayISO(),
         timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
@@ -2044,28 +2179,35 @@
         title: template.title,
         durationSec,
         notes: draft.notes || '',
-        exercises: savedExercises
+        exercises: draft.exercises.map(ex => {
+          const working = ex.sets.filter(s => !s.warmup);
+          const refSet = working[working.length - 1] || ex.sets[0];
+          if (refSet) {
+            state.swapTargets[getCanonicalExerciseName(ex.name)] = {
+              weight: Number(refSet.weight) || 0,
+              reps: Number(refSet.reps) || 0
+            };
+          }
+          return {
+            name: ex.name,
+            muscle: ex.muscle,
+            effort: ex.effort || 3,
+            superset: Boolean(ex.superset),
+            sets: ex.sets.map(s => ({
+              weight: Number(s.weight) || 0,
+              reps: Number(s.reps) || 0,
+              warmup: Boolean(s.warmup)
+            }))
+          };
+        })
       };
 
-      state.workoutHistory.push(entry);
-
-      // Reset draft for next cycle & advance day/week
-      delete state.dayDrafts[getDraftKey(week, dayNum)];
-      if (dayNum < 5) {
-        state.selectedDay = dayNum + 1;
-      } else {
-        state.selectedDay = 1;
-        state.currentWeek = week < 4 ? week + 1 : 1;
-      }
-
-      // Stop and reset stopwatch
-      state.stopwatchRunning = false;
-      state.stopwatchStartedAt = null;
-      state.stopwatchElapsedMs = 0;
+      state.workoutHistory.push(loggedEntry);
+      delete state.dayDrafts[`${week}_${dayNum}`];
+      resetStopwatch();
       timerPromptDismissedThisSession = false;
-
       saveStateLocally();
-      renderHeaderTimerPill();
+      closeModal();
       renderWorkoutTab();
       showToast('Workout saved to Progress!');
       pushStateToCloud(true);
