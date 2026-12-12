@@ -1349,23 +1349,26 @@
             if (!res.ok) continue;
             const rows = await res.json();
             if (!Array.isArray(rows) || rows.length === 0) continue;
-            if (tbl === 'the_process_state' || tbl === 'app_state') {
+
+            if (tbl === 'the_process_state') {
               rows.forEach((r, idx) => {
-                const rowKey = String(r.profile_key ?? r.id ?? r.key ?? `row_${idx}`);
+                const rowKey = String(r.profile_key ?? r.id ?? `row_${idx}`);
                 const ext = extractFromAny(r);
                 snapshots.push({
-                  source: `Supabase (${tbl} → ${rowKey})`,
-                  updated: r.updated_at ? String(r.updated_at).slice(0, 19).replace('T', ' ') : 'Cloud Row',
+                  source: `Supabase (${tbl} • ${rowKey})`,
+                  updated: r.updated_at ? new Date(r.updated_at).toLocaleString() : 'Cloud Row',
                   data: ext
                 });
               });
             } else {
               const ext = extractFromAny(rows);
-              snapshots.push({
-                source: `Supabase Table (${tbl})`,
-                updated: `${rows.length} rows`,
-                data: ext
-              });
+              if (ext.workoutHistory.length || ext.cardioHistory.length || ext.weightHistory.length) {
+                snapshots.push({
+                  source: `Supabase Table (${tbl})`,
+                  updated: `${rows.length} records`,
+                  data: ext
+                });
+              }
             }
           } catch (_) {}
         }
@@ -1373,37 +1376,46 @@
 
       window.__recoveredSnapshots = snapshots;
 
-      const listHtml = snapshots.length === 0
-        ? `<div class="sub-card text-xs text-slate-300">No backup snapshots found in Supabase or local device storage.</div>`
-        : snapshots.map((snap, idx) => `
-            <div class="sub-card space-y-1.5 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-extrabold text-white truncate">${escapeHtml(snap.source)}</span>
-                <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(snap.updated)}</span>
-              </div>
-              <div class="text-slate-300">
-                Workouts: <b class="text-emerald-400">${snap.data.workoutHistory.length}</b> •
-                Cardio/Sauna: <b class="text-sky-400">${snap.data.cardioHistory.length}</b> •
-                Weights: <b>${snap.data.weightHistory.length}</b> •
-                Chat: <b>${snap.data.coachMessages.length}</b>
-              </div>
-              <button onclick="applyRecoveredSnapshot(${idx}, false)" class="btn-secondary w-full !py-1.5 text-xs">Restore This Snapshot</button>
-            </div>
-          `).join('');
+      if (snapshots.length === 0) {
+        openModal(`
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-base font-extrabold text-amber-300">🔍 Backup Inspector</h3>
+            <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
+          </div>
+          <p class="text-xs text-slate-300 mb-3">No saved snapshots with workout, cardio, or weight logs were found in Supabase or local browser storage.</p>
+          <button class="btn-primary w-full" onclick="closeModal()">Close</button>
+        `);
+        return;
+      }
+
+      const listHtml = snapshots.map((snap, idx) => `
+        <div class="sub-card space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-extrabold text-white truncate">${escapeHtml(snap.source)}</div>
+            <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(snap.updated)}</span>
+          </div>
+          <div class="text-xs text-slate-300">
+            Workouts: <b class="text-emerald-400">${snap.data.workoutHistory.length}</b> •
+            Cardio/Sauna: <b class="text-sky-400">${snap.data.cardioHistory.length}</b> •
+            Weights: <b class="text-amber-300">${snap.data.weightHistory.length}</b> •
+            Chat: <b>${snap.data.coachMessages.length}</b>
+          </div>
+          <button onclick="restoreRecoveredSnapshot(${idx})" class="btn-secondary w-full !py-1.5 text-xs !border-emerald-400/40 !text-emerald-300">Restore This Snapshot</button>
+        </div>
+      `).join('');
 
       openModal(`
         <div class="flex items-center justify-between mb-2">
-          <h3 class="text-base font-extrabold text-white">🔍 Backup &amp; Data Recovery</h3>
+          <h3 class="text-base font-extrabold text-white">🔍 Found ${snapshots.length} Snapshot(s)</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <p class="text-xs text-slate-400 mb-3">All snapshots found across your Supabase cloud rows and local device storage:</p>
-        <div class="space-y-2 max-h-64 overflow-y-auto">${listHtml}</div>
-        ${snapshots.length > 0 ? `<button onclick="mergeAllRecoveredSnapshots()" class="btn-primary w-full mt-3">✨ Merge All Unique Workouts, Cardio &amp; Chats</button>` : ''}
+        <div class="space-y-2 max-h-64 overflow-y-auto mb-3">${listHtml}</div>
+        <button onclick="mergeAllRecoveredSnapshots()" class="btn-primary w-full">✨ Merge All Unique Workouts, Cardio &amp; Weights</button>
       `);
     }
 
-    function applyRecoveredSnapshot(idx, mergeMode = false) {
-      const snap = window.__recoveredSnapshots?.[idx];
+    function restoreRecoveredSnapshot(idx) {
+      const snap = (window.__recoveredSnapshots || [])[idx];
       if (!snap) return;
       const d = snap.data;
       if (d.workoutHistory.length) state.workoutHistory = d.workoutHistory;
@@ -1413,6 +1425,7 @@
       if (d.dayDrafts) state.dayDrafts = d.dayDrafts;
       if (d.swapTargets) state.swapTargets = d.swapTargets;
       if (d.exerciseAliases) state.exerciseAliases = d.exerciseAliases;
+      syncWorkoutCycleProgression(true);
       saveStateLocally();
       closeModal();
       renderActiveTab();
@@ -1448,11 +1461,73 @@
       state.weightHistory = Array.from(wtMap.values()).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       state.coachMessages = bestChat;
 
+      syncWorkoutCycleProgression(true);
       saveStateLocally();
       closeModal();
       renderActiveTab();
       showToast(`Merged ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio logs!`);
       pushStateToCloud(true);
+    }
+
+    function syncWorkoutCycleProgression(advanceToNext = false) {
+      if (!Array.isArray(state.workoutHistory) || state.workoutHistory.length === 0) return;
+
+      // Sort chronologically so week/dayNum inference follows exact sequence
+      state.workoutHistory.sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.id || '').localeCompare(String(b.id || '')));
+
+      let inferredWeek = 1;
+      let prevDayNum = 0;
+
+      state.workoutHistory.forEach(w => {
+        let dNum = Number(w.dayNum) || 0;
+        if (!dNum && w.title) {
+          const mDay = String(w.title).match(/Day\s*(\d)/i) || String(w.title).match(/\bD(\d)\b/i);
+          if (mDay) dNum = Number(mDay[1]);
+        }
+        if (!dNum && Array.isArray(w.exercises) && w.exercises.length > 0) {
+          const firstEx = String(w.exercises[0].name || '').toLowerCase();
+          if (firstEx.includes('incline')) dNum = 1;
+          else if (firstEx.includes('pull') || firstEx.includes('lat')) dNum = 2;
+          else if (firstEx.includes('squat')) dNum = 3;
+          else if (firstEx.includes('flat dumbbell')) dNum = 4;
+          else if (firstEx.includes('trap bar') || firstEx.includes('bulgarian')) dNum = 5;
+        }
+        if (!dNum) {
+          dNum = (prevDayNum % 5) + 1;
+        }
+
+        let wk = Number(w.week) || 0;
+        if (!wk && w.title) {
+          const mWk = String(w.title).match(/W(\d)/i) || String(w.title).match(/Week\s*(\d)/i);
+          if (mWk) wk = Number(mWk[1]);
+        }
+        if (!wk) {
+          if (prevDayNum > 0 && dNum <= prevDayNum) {
+            inferredWeek = (inferredWeek % 4) + 1;
+          }
+          wk = inferredWeek;
+        } else {
+          inferredWeek = wk;
+        }
+
+        w.dayNum = dNum;
+        w.week = wk;
+        prevDayNum = dNum;
+      });
+
+      if (advanceToNext) {
+        const latest = state.workoutHistory[state.workoutHistory.length - 1];
+        if (latest && latest.week && latest.dayNum) {
+          let nextDay = Number(latest.dayNum) + 1;
+          let nextWeek = Number(latest.week);
+          if (nextDay > 5) {
+            nextDay = 1;
+            nextWeek = nextWeek >= 4 ? 1 : nextWeek + 1;
+          }
+          state.currentWeek = nextWeek;
+          state.selectedDay = nextDay;
+        }
+      }
     }
 
     function readCloudInputsFromModal() {
@@ -1703,6 +1778,19 @@
         w => Number(w.week) === week && Number(w.dayNum) === dayNum
       );
 
+      // Determine Up Next day based on latest logged workout
+      const latestWorkout = state.workoutHistory[state.workoutHistory.length - 1];
+      let upNextLabel = `W${week} D${dayNum}`;
+      if (latestWorkout && latestWorkout.week && latestWorkout.dayNum) {
+        let uDay = Number(latestWorkout.dayNum) + 1;
+        let uWk = Number(latestWorkout.week);
+        if (uDay > 5) {
+          uDay = 1;
+          uWk = uWk >= 4 ? 1 : uWk + 1;
+        }
+        upNextLabel = `W${uWk} D${uDay}`;
+      }
+
       const dayTilesHtml = DEFAULT_SPLIT.map(d => {
         const dDraft = state.dayDrafts[`${week}_${d.dayNum}`];
         const isCompleted = state.workoutHistory.some(w => Number(w.week) === week && Number(w.dayNum) === d.dayNum);
@@ -1710,7 +1798,7 @@
         const isActive = d.dayNum === dayNum;
         return `
           <button onclick="selectWorkoutDay(${d.dayNum})" class="day-tile ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''} ${isSkipped ? 'skipped' : ''}">
-            <div class="text-[10px] font-extrabold ${isActive ? 'text-emerald-300' : 'text-slate-400'}">
+            <div class="text-[10px] font-extrabold ${isActive ? 'text-emerald-300' : isCompleted ? 'text-emerald-400' : 'text-slate-400'}">
               W${week} D${d.dayNum} ${isCompleted ? '✓' : isSkipped ? '⏭' : ''}
             </div>
             <div class="text-[11px] font-black text-white truncate mt-0.5">${escapeHtml(d.shortTitle)}</div>
@@ -1812,12 +1900,15 @@
           <!-- Day Header, Week Stepper & Warm-Up/Coach Guidance -->
           <div class="card space-y-2.5">
             <div class="flex items-center justify-between gap-2">
-              <div class="inline-flex items-center gap-2 bg-slate-900 border border-slate-700/80 rounded-full px-2.5 py-1">
-                <button onclick="stepWorkoutWeek(-1)" class="text-xs font-black text-slate-300 px-1">‹</button>
-                <span class="text-xs font-black text-emerald-400">W${week} D${dayNum}</span>
-                <button onclick="stepWorkoutWeek(1)" class="text-xs font-black text-slate-300 px-1">›</button>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <div class="inline-flex items-center gap-2 bg-slate-900 border border-slate-700/80 rounded-full px-2.5 py-1">
+                  <button onclick="stepWorkoutWeek(-1)" class="text-xs font-black text-slate-300 px-1">‹</button>
+                  <span class="text-xs font-black text-emerald-400">W${week} D${dayNum}</span>
+                  <button onclick="stepWorkoutWeek(1)" class="text-xs font-black text-slate-300 px-1">›</button>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-[11px] font-extrabold text-sky-300">Up Next: ${upNextLabel}</span>
               </div>
-              <button onclick="openRoutineSwapModal()" class="btn-secondary !py-1.5 !px-3 text-xs">⇄ Swap Routine</button>
+              <button onclick="openRoutineSwapModal()" class="btn-secondary !py-1.5 !px-3 text-xs shrink-0">⇄ Swap Routine</button>
             </div>
 
             <div class="text-base font-black text-white leading-snug">${escapeHtml(template.title)}</div>
@@ -2537,64 +2628,64 @@
       const modalityTilesHtml = Object.entries(byModality).map(([mod, agg]) => {
         const avgPace = computeCardioPaceText(mod, agg.sec, agg.dist);
         return `
-          <div class="sub-card">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-400">${escapeHtml(mod)}</div>
-            <div class="text-base font-black text-white mt-0.5">${agg.dist > 0 ? `${agg.dist.toFixed(2)} ${escapeHtml(agg.unit)}` : formatSecondsMMSS(agg.sec)}</div>
-            <div class="text-[11px] text-slate-400 mt-0.5">${formatSecondsMMSS(agg.sec)}${avgPace ? ` • ${escapeHtml(avgPace)}` : ''}</div>
+          <div class="sub-card !py-1.5 !px-2.5">
+            <div class="text-[9px] font-extrabold uppercase tracking-wider text-sky-400">${escapeHtml(mod)}</div>
+            <div class="text-sm font-black text-white leading-tight mt-0.5">${agg.dist > 0 ? `${agg.dist.toFixed(2)} ${escapeHtml(agg.unit)}` : formatSecondsMMSS(agg.sec)}</div>
+            <div class="text-[10px] text-slate-400 leading-tight mt-0.5">${formatSecondsMMSS(agg.sec)}${avgPace ? ` • ${escapeHtml(avgPace)}` : ''}</div>
           </div>
         `;
       }).join('');
 
-      // Card 1: Collapsible Monthly Summary
+      // Card 1: Collapsible Monthly Summary (Compact Screenshot-Ready Fit)
       const summaryCardHtml = state.summarySectionOpen
         ? `
-          <div class="card space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-black tracking-wider text-emerald-400">${monthNameUpper} SUMMARY</span>
+          <div class="card !p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-[11px] font-black tracking-wider text-emerald-400">${monthNameUpper} SUMMARY</span>
               <div class="flex items-center gap-1.5">
-                <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-extrabold">🔥 ${streakDays} Days in a Row</span>
-                <button onclick="toggleSummarySection()" class="btn-secondary !py-1 !px-2.5 text-[11px]">Hide</button>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[10px] font-extrabold">🔥 ${streakDays} Days in a Row</span>
+                <button onclick="toggleSummarySection()" class="btn-secondary !py-0.5 !px-2 text-[10px]">Hide</button>
               </div>
             </div>
 
-            <div class="grid grid-cols-3 gap-2">
-              <div class="sub-card">
-                <div class="text-[10px] font-bold text-slate-400 uppercase">Active Days</div>
-                <div class="text-base font-black text-white mt-0.5">${activeDaysCount} <span class="text-xs font-semibold text-slate-400">/ ${daysInMonth}</span></div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <div class="sub-card !py-1.5 !px-2">
+                <div class="text-[9px] font-bold text-slate-400 uppercase">Active Days</div>
+                <div class="text-sm font-black text-white leading-tight mt-0.5">${activeDaysCount} <span class="text-[10px] font-semibold text-slate-400">/ ${daysInMonth}</span></div>
               </div>
-              <div class="sub-card">
-                <div class="text-[10px] font-bold text-emerald-400 uppercase">All-3 Days</div>
-                <div class="text-base font-black text-white mt-0.5">${all3DaysCount} <span class="text-xs font-semibold text-slate-400">days</span></div>
+              <div class="sub-card !py-1.5 !px-2">
+                <div class="text-[9px] font-bold text-emerald-400 uppercase">All-3 Days</div>
+                <div class="text-sm font-black text-white leading-tight mt-0.5">${all3DaysCount} <span class="text-[10px] font-semibold text-slate-400">days</span></div>
               </div>
-              <div class="sub-card">
-                <div class="text-[10px] font-bold text-amber-400 uppercase">Sauna Time</div>
-                <div class="text-base font-black text-white mt-0.5">${Math.round(totalSaunaSec / 60)} <span class="text-xs font-semibold text-slate-400">min</span></div>
+              <div class="sub-card !py-1.5 !px-2">
+                <div class="text-[9px] font-bold text-amber-400 uppercase">Sauna Time</div>
+                <div class="text-sm font-black text-white leading-tight mt-0.5">${Math.round(totalSaunaSec / 60)} <span class="text-[10px] font-semibold text-slate-400">min</span></div>
               </div>
             </div>
 
-            <div class="sub-card flex items-center justify-between">
+            <div class="sub-card !py-1.5 !px-2.5 flex items-center justify-between">
               <div>
-                <div class="text-[10px] font-extrabold text-emerald-400 uppercase">Monthly Lifting</div>
-                <div class="text-sm font-black text-white mt-0.5">${monthWorkouts.length} Sessions • ${totalLiftingVol.toLocaleString()} lbs</div>
+                <div class="text-[9px] font-extrabold text-emerald-400 uppercase">Monthly Lifting</div>
+                <div class="text-xs font-black text-white leading-tight mt-0.5">${monthWorkouts.length} Sessions • ${totalLiftingVol.toLocaleString()} lbs</div>
               </div>
-              <span class="text-2xl">🏋️</span>
+              <span class="text-lg">🏋️</span>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-2 gap-1.5">
               ${modalityTilesHtml || `
-                <div class="sub-card">
-                  <div class="text-[10px] font-extrabold text-sky-400 uppercase">Cardio</div>
-                  <div class="text-base font-black text-white mt-0.5">${formatSecondsMMSS(totalCardioSec)}</div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">${monthCardioOnly.length} sessions</div>
+                <div class="sub-card !py-1.5 !px-2.5">
+                  <div class="text-[9px] font-extrabold text-sky-400 uppercase">Cardio</div>
+                  <div class="text-sm font-black text-white leading-tight mt-0.5">${formatSecondsMMSS(totalCardioSec)}</div>
+                  <div class="text-[10px] text-slate-400 leading-tight mt-0.5">${monthCardioOnly.length} sessions</div>
                 </div>
               `}
-              <div class="sub-card flex items-center justify-between gap-2">
+              <div class="sub-card !py-1.5 !px-2.5 flex items-center justify-between gap-1.5">
                 <div>
-                  <div class="text-[10px] font-extrabold text-sky-400 uppercase">Body Weight</div>
-                  <div class="text-base font-black text-white mt-0.5">${latestWeight ? `${latestWeight.weight} lbs` : '--'}</div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">${latestWeight ? `${formatShortMonthDay(latestWeight.date)} • Graph` : 'Tap to log'}</div>
+                  <div class="text-[9px] font-extrabold text-sky-400 uppercase">Body Weight</div>
+                  <div class="text-sm font-black text-white leading-tight mt-0.5">${latestWeight ? `${latestWeight.weight} lbs` : '--'}</div>
+                  <div class="text-[10px] text-slate-400 leading-tight mt-0.5">${latestWeight ? `${formatShortMonthDay(latestWeight.date)} • Graph` : 'Tap to log'}</div>
                 </div>
-                <button onclick="openWeightTrackerModal()" class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 font-bold text-sm">📈</button>
+                <button onclick="openWeightTrackerModal()" class="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-400/40 text-sky-300 font-bold text-xs shrink-0">📈</button>
               </div>
             </div>
           </div>
@@ -2613,7 +2704,7 @@
           </div>
         `;
 
-      // Card 2: Monthly 3-Dot Calendar
+      // Card 2: Monthly 3-Dot Calendar (Compact Screenshot-Ready Fit)
       let calCellsHtml = '';
       for (let i = 0; i < firstWeekday; i++) {
         calCellsHtml += `<div></div>`;
@@ -2623,13 +2714,13 @@
         const act = dayMap[iso] || {};
         const isSelected = state.selectedCalendarDate === iso;
         calCellsHtml += `
-          <button onclick="toggleCalendarDateFilter('${iso}')" class="h-11 rounded-xl border flex flex-col items-center justify-center transition-all ${
+          <button onclick="toggleCalendarDateFilter('${iso}')" class="h-9 rounded-lg border flex flex-col items-center justify-center transition-all ${
             isSelected
               ? 'bg-emerald-500/20 border-emerald-400 text-white'
               : 'bg-slate-900/75 border-slate-800/90 text-slate-200'
           }">
-            <span class="text-xs font-bold">${d}</span>
-            <div class="flex items-center gap-0.5 h-2 mt-0.5">
+            <span class="text-[11px] font-bold leading-none">${d}</span>
+            <div class="flex items-center gap-0.5 h-1.5 mt-0.5">
               ${act.lift ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>` : ''}
               ${act.cardio ? `<span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>` : ''}
               ${act.sauna ? `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>` : ''}
@@ -2705,22 +2796,22 @@
           }).join('');
 
       container.innerHTML = `
-        <div class="space-y-3">
+        <div class="space-y-2">
           <!-- Card 1: Collapsible Monthly Summary -->
           ${summaryCardHtml}
 
           <!-- Card 2: Monthly 3-Dot Calendar -->
-          <div class="card">
-            <div class="flex items-center justify-between mb-3">
-              <button onclick="stepCalendarMonth(-1)" class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 font-black text-slate-200">‹</button>
-              <div class="text-sm font-black text-white">${escapeHtml(monthLabel)}</div>
-              <button onclick="stepCalendarMonth(1)" class="w-8 h-8 rounded-xl bg-slate-800 border border-slate-700 font-black text-slate-200">›</button>
+          <div class="card !p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <button onclick="stepCalendarMonth(-1)" class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 font-black text-xs text-slate-200">‹</button>
+              <div class="text-xs font-black text-white">${escapeHtml(monthLabel)}</div>
+              <button onclick="stepCalendarMonth(1)" class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 font-black text-xs text-slate-200">›</button>
             </div>
-            <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1.5">
+            <div class="grid grid-cols-7 gap-1 text-center text-[9px] font-bold text-slate-400 mb-1">
               <div>SUN</div><div>MON</div><div>TUE</div><div>WED</div><div>THU</div><div>FRI</div><div>SAT</div>
             </div>
             <div class="grid grid-cols-7 gap-1">${calCellsHtml}</div>
-            <div class="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-800 text-[11px] text-slate-400">
+            <div class="flex items-center justify-between mt-2 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400">
               <div class="flex items-center gap-3">
                 <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Lifted</span>
                 <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span> Cardio</span>
@@ -3580,6 +3671,7 @@ ${recentCardio || 'None logged yet.'}`;
 
     async function initApp() {
       loadStateFromStorage();
+      syncWorkoutCycleProgression(true);
       updateCloudPillUI();
       renderHeaderTimerPill();
       if (state.stopwatchRunning) {
@@ -3587,7 +3679,12 @@ ${recentCardio || 'None logged yet.'}`;
       }
       renderActiveTab();
       if (state.cloudConfig?.url && state.cloudConfig?.anonKey) {
-        await pullStateFromCloud(true);
+        const pulled = await pullStateFromCloud(true);
+        if (pulled) {
+          syncWorkoutCycleProgression(true);
+          saveStateLocally(false);
+          renderActiveTab();
+        }
       }
     }
 
