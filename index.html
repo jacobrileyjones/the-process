@@ -819,32 +819,48 @@
       try {
         const cleanUrl = cfg.url.replace(/\/+$/, '');
         const profileKey = cfg.profileKey || 'default';
-        const payload = {
-          profile_key: profileKey,
-          state_json: {
-            ...state,
-            stopwatchRunning: false,
-            stopwatchStartedAt: null
-          },
-          updated_at: new Date().toISOString()
+        const stateSnapshot = {
+          ...state,
+          stopwatchRunning: false,
+          stopwatchStartedAt: null
         };
-        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?on_conflict=profile_key`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'apikey': cfg.anonKey,
-            'Authorization': `Bearer ${cfg.anonKey}`,
-            'Prefer': 'resolution=merge-duplicates,return=representation'
-          },
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+        const headers = {
+          'Content-Type': 'application/json',
+          'apikey': cfg.anonKey,
+          'Authorization': `Bearer ${cfg.anonKey}`,
+          'Prefer': 'resolution=merge-duplicates,return=representation'
+        };
+
+        // Try primary schema (profile_key + state_json), then fallback schemas (id + data / payload / state)
+        const candidates = [
+          { conflict: 'profile_key', body: { profile_key: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
+          { conflict: 'id', body: { id: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
+          { conflict: 'id', body: { id: profileKey, data: stateSnapshot, updated_at: new Date().toISOString() } },
+          { conflict: 'profile_key', body: { profile_key: profileKey, data: stateSnapshot } },
+          { conflict: 'id', body: { id: profileKey, payload: stateSnapshot } }
+        ];
+
+        let lastErrText = '';
+        for (const cand of candidates) {
+          const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?on_conflict=${cand.conflict}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(cand.body)
+          });
+          if (res.ok) {
+            state.cloudStatus = 'synced';
+            updateCloudPillUI();
+            if (!silent) showToast('Saved & pushed to Supabase Cloud!');
+            return true;
+          }
+          try {
+            const errJson = await res.json();
+            lastErrText = errJson.message || errJson.hint || `HTTP ${res.status}`;
+          } catch (_) {
+            lastErrText = `HTTP ${res.status}`;
+          }
         }
-        state.cloudStatus = 'synced';
-        updateCloudPillUI();
-        if (!silent) showToast('Saved & pushed to Supabase Cloud!');
-        return true;
+        throw new Error(lastErrText || 'HTTP 400');
       } catch (e) {
         state.cloudStatus = 'error';
         updateCloudPillUI();
@@ -863,24 +879,40 @@
       updateCloudPillUI();
       try {
         const cleanUrl = cfg.url.replace(/\/+$/, '');
-        const profileKey = encodeURIComponent(cfg.profileKey || 'default');
-        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?profile_key=eq.${profileKey}&select=state_json`, {
+        const targetKey = cfg.profileKey || 'default';
+        const res = await fetch(`${cleanUrl}/rest/v1/the_process_state?select=*&limit=25`, {
           headers: {
             'apikey': cfg.anonKey,
             'Authorization': `Bearer ${cfg.anonKey}`
           }
         });
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson.message) errMsg = errJson.message;
+          } catch (_) {}
+          throw new Error(errMsg);
         }
         const rows = await res.json();
-        if (!Array.isArray(rows) || rows.length === 0 || !rows[0].state_json) {
+        if (!Array.isArray(rows) || rows.length === 0) {
+          state.cloudStatus = 'synced';
+          updateCloudPillUI();
+          if (!silent) showToast('No saved cloud data found yet.');
+          return false;
+        }
+        const matchedRow =
+          rows.find(r => String(r.profile_key ?? r.id ?? r.key ?? '') === String(targetKey)) ||
+          rows[0];
+        const remote = matchedRow?.state_json || matchedRow?.data || matchedRow?.payload || matchedRow?.state || null;
+
+        if (!remote || typeof remote !== 'object') {
           state.cloudStatus = 'synced';
           updateCloudPillUI();
           if (!silent) showToast('No saved cloud data found for that Profile Key.');
           return false;
         }
-        const remote = rows[0].state_json;
+
         // Empty-Cloud Wipe Protection: never overwrite populated local history with an empty cloud object
         const remoteHasHistory =
           (Array.isArray(remote.workoutHistory) && remote.workoutHistory.length > 0) ||
