@@ -664,6 +664,38 @@
       return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
 
+    function formatWorkoutDisplayTitle(w) {
+      if (!w) return 'Lifting Session';
+      const rawTitle = String(w.title || '').trim();
+      const genericTitles = ['', 'lifting session', 'workout', 'strength session'];
+      const split = DEFAULT_SPLIT.find(d => d.dayNum === Number(w.dayNum));
+      const canonicalPrefix = (w.week && w.dayNum && split)
+        ? `W${w.week} D${w.dayNum} • ${split.shortTitle}`
+        : split
+          ? `Day ${split.dayNum} • ${split.shortTitle}`
+          : '';
+      if (!rawTitle || genericTitles.includes(rawTitle.toLowerCase()) || /^Day\s*\d\s*—/i.test(rawTitle)) {
+        return canonicalPrefix || rawTitle || 'Lifting Session';
+      }
+      if (canonicalPrefix && !rawTitle.startsWith(`W${w.week} D${w.dayNum}`)) {
+        return `${canonicalPrefix} • ${rawTitle}`;
+      }
+      return rawTitle;
+    }
+
+    function formatEntryDisplayTime(rawTs) {
+      const s = String(rawTs || '').trim();
+      if (!s) return '';
+      if (/^\d{10,13}$/.test(s)) {
+        const ms = s.length === 10 ? Number(s) * 1000 : Number(s);
+        const dt = new Date(ms);
+        if (!isNaN(dt.getTime())) {
+          return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        }
+      }
+      return s;
+    }
+
     function formatSecondsMMSS(totalSec) {
       const s = Math.max(0, Math.round(Number(totalSec) || 0));
       const mins = Math.floor(s / 60);
@@ -2385,7 +2417,7 @@
       openModal(`
         <div class="flex items-center justify-between mb-2">
           <div>
-            <h3 class="text-base font-extrabold text-white">${escapeHtml(w.title)}</h3>
+            <h3 class="text-base font-extrabold text-white">${escapeHtml(formatWorkoutDisplayTitle(w))}</h3>
             <p class="text-xs text-slate-400">${formatDisplayDate(w.date)}${w.durationSec ? ` • ${formatSecondsMMSS(w.durationSec)}` : ''}</p>
           </div>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
@@ -2423,7 +2455,7 @@
         timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
         week,
         dayNum,
-        title: template.title,
+        title: `W${week} D${dayNum} • ${template.shortTitle}`,
         durationSec,
         notes: draft.notes || '',
         exercises: draft.exercises.map(ex => {
@@ -2843,10 +2875,10 @@
               return `
                 <div class="card space-y-2">
                   <div class="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>${formatDisplayDate(w.date)}${w.timestamp ? ` • ${escapeHtml(w.timestamp)}` : ''}</span>
+                    <span>${formatDisplayDate(w.date)}${formatEntryDisplayTime(w.timestamp) ? ` • ${escapeHtml(formatEntryDisplayTime(w.timestamp))}` : ''}</span>
                     ${w.durationSec ? `<span class="text-emerald-400 font-bold">⏱ ${formatSecondsMMSS(w.durationSec)}</span>` : ''}
                   </div>
-                  <div class="text-sm font-black text-white">${escapeHtml(w.title || 'Lifting Session')}</div>
+                  <div class="text-sm font-black text-white">${escapeHtml(formatWorkoutDisplayTitle(w))}</div>
                   <div class="flex items-center gap-1.5 flex-wrap pt-1">
                     <button onclick="toggleTimelineSets('${w.id}')" class="btn-secondary !py-1 !px-2.5 text-[11px]">${setsOpen ? 'Hide Sets' : `View Sets (${(w.exercises || []).length})`}</button>
                     ${w.notes ? `<button onclick="toggleTimelineNotes('${w.id}')" class="btn-secondary !py-1 !px-2.5 text-[11px]">${notesOpen ? 'Hide Notes' : 'View Notes'}</button>` : ''}
@@ -2863,7 +2895,7 @@
               return `
                 <div class="card space-y-2">
                   <div class="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>${formatDisplayDate(c.date)}${c.timestamp ? ` • ${escapeHtml(c.timestamp)}` : ''}</span>
+                    <span>${formatDisplayDate(c.date)}${formatEntryDisplayTime(c.timestamp) ? ` • ${escapeHtml(formatEntryDisplayTime(c.timestamp))}` : ''}</span>
                     <span class="${c.isSauna ? 'text-amber-400' : 'text-sky-400'} font-bold">${formatSecondsMMSS(c.durationSec)}</span>
                   </div>
                   <div class="text-sm font-black text-white">${escapeHtml(c.modality)}${c.distance ? ` • ${c.distance} ${escapeHtml(c.unit || '')}` : ''}</div>
