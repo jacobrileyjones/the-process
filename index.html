@@ -1560,7 +1560,20 @@
       return existing >= 1 && existing <= 5 ? existing : 0;
     }
 
+    function sortCardioHistoryChronologically() {
+      if (!Array.isArray(state.cardioHistory)) return;
+      state.cardioHistory.sort((a, b) => {
+        const dCmp = (a.date || '').localeCompare(b.date || '');
+        if (dCmp !== 0) return dCmp;
+        const msA = parseWorkoutSortMs(a);
+        const msB = parseWorkoutSortMs(b);
+        if (msA !== msB) return msA - msB;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
+    }
+
     function syncWorkoutCycleProgression(advanceToNext = false) {
+      sortCardioHistoryChronologically();
       if (!Array.isArray(state.workoutHistory) || state.workoutHistory.length === 0) return;
 
       // Sort chronologically by date + exact epoch/clock timestamp
@@ -2525,6 +2538,7 @@
         <option value="${escapeHtml(m)}" ${m === draft.modality ? 'selected' : ''}>${escapeHtml(m)}</option>
       `).join('');
 
+      sortCardioHistoryChronologically();
       const lastEntry = state.cardioHistory[state.cardioHistory.length - 1];
 
       container.innerHTML = `
@@ -2644,6 +2658,7 @@
       };
 
       state.cardioHistory.push(entry);
+      sortCardioHistoryChronologically();
       state.cardioDraft.notes = '';
       saveStateLocally();
       renderCardioTab();
@@ -3483,6 +3498,7 @@
         paceText: computeCardioPaceText(mod, durSec, dist),
         notes: document.getElementById('editCardioNotes')?.value || ''
       };
+      sortCardioHistoryChronologically();
       saveStateLocally();
       closeModal();
       renderActiveTab();
@@ -3637,9 +3653,18 @@
           </div>
         </div>
       `;
+
+      const feed = document.getElementById('coachChatFeed');
+      if (feed) {
+        requestAnimationFrame(() => {
+          feed.scrollTop = feed.scrollHeight;
+        });
+      }
     }
 
-    function buildCoachTrainingContext() {
+    function buildCoachTrainingContext(userPrompt = '') {
+      sortCardioHistoryChronologically();
+      const todayIso = getTodayISO();
       const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
       const todayQueued = draft.exercises.map(e => e.name).join(', ');
       const sortedWeights = [...(state.weightHistory || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
@@ -3650,18 +3675,32 @@
       const now = new Date();
       let age = now.getFullYear() - 1994;
       if (now.getMonth() < 6 || (now.getMonth() === 6 && now.getDate() < 18)) age--;
-      const recentWorkouts = state.workoutHistory.slice(-5).map(w => {
+
+      // Check if user mentioned a specific ISO date (e.g., 2026-12-11) or default to todayIso
+      const dateMatch = String(userPrompt || '').match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+      const focusDate = dateMatch ? dateMatch[1] : todayIso;
+      const focusWorkouts = state.workoutHistory.filter(w => w.date === focusDate);
+      const focusCardio = state.cardioHistory.filter(c => c.date === focusDate);
+      const focusLogsSummary = [
+        ...focusWorkouts.map(w => `Lifting [${formatWorkoutDisplayTitle(w)}]: ${(w.exercises || []).map(ex => `${ex.name} (Effort ${ex.effort}/5: ${(ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(',')})`).join('; ')}${w.notes ? ` | Notes: ${w.notes}` : ''}`),
+        ...focusCardio.map(c => `${c.isSauna ? 'Sauna' : 'Cardio'} [${c.modality}]: ${formatSecondsMMSS(c.durationSec)}${c.distance ? ` (${c.distance} ${c.unit})` : ''} ${c.paceText || ''}${c.notes ? ` | Notes: ${c.notes}` : ''}`)
+      ].join('\n');
+
+      const recentWorkouts = state.workoutHistory.slice(-6).map(w => {
         const exSummary = (w.exercises || []).map(ex => `${ex.name} (Effort ${ex.effort}/5: ${(ex.sets || []).map(s => `${s.weight}x${s.reps}`).join(',')})`).join('; ');
         return `${w.date} [${formatWorkoutDisplayTitle(w)}]: ${exSummary}`;
       }).join('\n');
-      const recentCardio = state.cardioHistory.slice(-5).map(c => `${c.date} ${c.modality}: ${formatSecondsMMSS(c.durationSec)} ${c.distance ? c.distance + c.unit : ''} ${c.paceText || ''}`).join('\n');
-      return `NASM Athlete Profile: ${age}yo male (DOB: July 18, 1994), Height: 5'9.5", Current Body Weight: ${weightText}, Goal Weight: 180 lbs (Primary Goal: Fat loss & building muscle / body recomposition).
+      const recentCardio = state.cardioHistory.slice(-8).map(c => `${c.date} ${c.modality}: ${formatSecondsMMSS(c.durationSec)} ${c.distance ? c.distance + c.unit : ''} ${c.paceText || ''}`).join('\n');
+      return `Current Local Date: ${todayIso} (ALWAYS treat ${todayIso} as "today" — never assume tomorrow's UTC date).
+NASM Athlete Profile: ${age}yo male (DOB: July 18, 1994), Height: 5'9.5", Current Body Weight: ${weightText}, Goal Weight: 180 lbs (Primary Goal: Fat loss & building muscle / body recomposition).
 Training Background & Conditioning: Experienced 3-year runner (strong aerobic engine; runs 6-7 days/week: ~10-min warm-up run + ~30-min run) + ~1 year prior lifting; previously lost 100+ lbs and currently in a strength-rebuilding & consistency phase (avoiding burnout, progressive load/form).
 Schedule, Gym & Recovery: 5 lifting days/week (5-day full-body split: Push / Pull / Legs / Upper Mix / Legs/Arms, 5-6 exercises/session; currently Week ${state.currentWeek}, Day ${state.selectedDay}) + 6-7 running days/week + 20-min sauna post-gym (~60-75 min gym window at Crunch Fitness, full commercial gym). Standing desk job, occasional work travel, sleep quality is the #1 recovery limiter, zero orthopedic injuries.
 Today's Queued Exercises (DO NOT duplicate these if suggesting a swap): ${todayQueued}
+All Logged Sessions on ${focusDate}:
+${focusLogsSummary || 'None logged on this date.'}
 Recent Lifting Sessions:
 ${recentWorkouts || 'None logged yet.'}
-Recent Cardio & Sauna:
+Recent Cardio & Sauna (Chronological):
 ${recentCardio || 'None logged yet.'}`;
     }
 
@@ -3678,7 +3717,7 @@ ${recentCardio || 'None logged yet.'}`;
       state.coachMessages.push({ role: 'assistant', ts: 'Thinking...', text: 'Analyzing your training log...' });
       renderCoachTab();
 
-      const systemContext = buildCoachTrainingContext();
+      const systemContext = buildCoachTrainingContext(userPrompt);
       const fullPrompt = `${systemContext}\n\nUser Question: ${userPrompt}\n\nRespond concisely, directly, and practically as Coach Chad.`;
 
       const models = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
