@@ -1509,9 +1509,12 @@
         DEFAULT_SPLIT.forEach(tmpl => {
           let score = 0;
           w.exercises.forEach(loggedEx => {
-            const allTmplNames = tmpl.exercises.flatMap(te => [te.name, ...(te.swaps || [])]);
-            if (allTmplNames.some(tn => areExercisesSimilar(loggedEx.name, tn))) {
-              score++;
+            const primaryNames = tmpl.exercises.map(te => te.name);
+            const swapNames = tmpl.exercises.flatMap(te => te.swaps || []);
+            if (primaryNames.some(pn => areExercisesSimilar(loggedEx.name, pn))) {
+              score += 3;
+            } else if (swapNames.some(sn => areExercisesSimilar(loggedEx.name, sn))) {
+              score += 1;
             }
           });
           if (score > bestScore) {
@@ -1720,6 +1723,7 @@
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
         .split(/\s+/)
+        .map(w => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w))
         .filter(w => w && !['the', 'and', 'or', 'with', 'on', 'for', 'to', 'a'].includes(w));
     }
 
