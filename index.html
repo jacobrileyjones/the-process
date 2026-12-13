@@ -56,6 +56,12 @@
       -webkit-overflow-scrolling: touch;
       padding: 12px 12px 92px 12px;
     }
+    .app-scroll.locked-tab {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px 10px 12px;
+    }
     .bottom-nav {
       flex-shrink: 0;
       display: grid;
@@ -2817,8 +2823,8 @@
       const lastEntry = state.cardioHistory[state.cardioHistory.length - 1];
 
       container.innerHTML = `
-        <div class="space-y-3">
-          <div class="card space-y-3">
+        <div class="flex-1 min-h-0 flex flex-col justify-between gap-2.5 overflow-hidden">
+          <div class="card space-y-2.5 shrink-0">
             <div>
               <h2 class="text-base font-black text-white">🏃 Log Cardio or Sauna</h2>
               <p class="text-xs text-slate-400">Supports MM:SS durations, modality-specific distances &amp; heat recovery</p>
@@ -2863,19 +2869,19 @@
                 value="${escapeHtml(draft.notes)}" onchange="updateCardioDraftField('notes', this.value)" />
             </div>
 
-            <button onclick="saveCardioSession()" class="btn-primary w-full !py-3 text-sm">✓ Save ${escapeHtml(draft.modality)}</button>
+            <button onclick="saveCardioSession()" class="btn-primary w-full !py-2.5 text-sm">✓ Save ${escapeHtml(draft.modality)}</button>
           </div>
 
           ${lastEntry ? `
-            <div class="card">
-              <div class="flex items-center justify-between mb-1.5">
+            <div class="card !p-2.5 shrink-0">
+              <div class="flex items-center justify-between mb-1">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Last Logged Session</span>
                 <button onclick="switchTab('progress')" class="text-xs font-extrabold text-emerald-400">View All in Progress →</button>
               </div>
-              <div class="sub-card flex items-center justify-between gap-2">
-                <div>
-                  <div class="text-xs font-extrabold text-white">${escapeHtml(lastEntry.modality)} • ${formatDisplayDate(lastEntry.date)}</div>
-                  <div class="text-xs text-slate-300 mt-0.5">
+              <div class="sub-card !p-2 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-white truncate">${escapeHtml(lastEntry.modality)} • ${formatDisplayDate(lastEntry.date)}</div>
+                  <div class="text-xs text-slate-300 mt-0.5 truncate">
                     ${formatSecondsMMSS(lastEntry.durationSec)}${lastEntry.distance ? ` • ${lastEntry.distance} ${escapeHtml(lastEntry.unit || '')}` : ''}
                     ${lastEntry.paceText ? ` • <span class="text-sky-300 font-bold">${escapeHtml(lastEntry.paceText)}</span>` : ''}
                   </div>
@@ -4073,9 +4079,9 @@
       `).join('');
 
       container.innerHTML = `
-        <div class="space-y-3">
-          <div class="card">
-            <div class="flex items-center justify-between gap-2 mb-2.5">
+        <div class="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+          <div class="card !p-3 shrink-0">
+            <div class="flex items-center justify-between gap-2 mb-2">
               <div>
                 <h2 class="text-base font-black text-white">🧠 Coach Chad AI</h2>
                 <p class="text-[11px] text-slate-400">Powered by Gemini 3 Flash • Full training &amp; recovery context</p>
@@ -4086,14 +4092,14 @@
             </div>
 
             <div class="grid grid-cols-3 gap-1.5">
-              <button onclick="triggerCoachPreset('weekly')" class="btn-secondary !py-2 !px-2 text-[11px] text-center">📊 Weekly Check-In</button>
-              <button onclick="openCoachAnalyzeDateModal()" class="btn-secondary !py-2 !px-2 text-[11px] text-center">📅 Analyze Date...</button>
-              <button onclick="triggerCoachPreset('recovery')" class="btn-secondary !py-2 !px-2 text-[11px] text-center">🔋 Recovery Check</button>
+              <button onclick="triggerCoachPreset('weekly')" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">📊 Weekly Check-In</button>
+              <button onclick="openCoachAnalyzeDateModal()" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">📅 Analyze Date...</button>
+              <button onclick="triggerCoachPreset('recovery')" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">🔋 Recovery Check</button>
             </div>
           </div>
 
           ${state.coachPendingSwap ? `
-            <div class="p-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2">
+            <div class="p-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2 shrink-0">
               <div class="text-xs">
                 <div class="font-extrabold text-emerald-300">⇄ Quick Apply Swap</div>
                 <div class="text-slate-200">${escapeHtml(state.coachPendingSwap.suggestedName)}</div>
@@ -4102,9 +4108,9 @@
             </div>
           ` : ''}
 
-          <div id="coachChatFeed" class="card space-y-2.5 max-h-[48vh] overflow-y-auto">${msgsHtml}</div>
+          <div id="coachChatFeed" class="card flex-1 min-h-0 overflow-y-auto space-y-2.5">${msgsHtml}</div>
 
-          <div class="card !p-2.5 flex items-center gap-2">
+          <div class="card !p-2 flex items-center gap-2 shrink-0">
             <input id="coachPromptInput" type="text" class="input-dark text-xs" placeholder="Ask Coach Chad about sets, swaps, fatigue, or pacing..."
               onkeydown="if(event.key==='Enter') sendCoachMessage()" />
             <button onclick="sendCoachMessage()" class="btn-primary shrink-0">Send</button>
@@ -4306,6 +4312,12 @@ User Message: ${userPrompt}`;
     }
 
     function renderActiveTab() {
+      const mainEl = document.getElementById('mainContent');
+      if (mainEl) {
+        const shouldLock = state.activeTab === 'coach' || state.activeTab === 'cardio';
+        mainEl.classList.toggle('locked-tab', shouldLock);
+        if (!shouldLock) mainEl.scrollTop = 0;
+      }
       if (state.activeTab === 'workout') renderWorkoutTab();
       else if (state.activeTab === 'cardio') renderCardioTab();
       else if (state.activeTab === 'progress') renderProgressTab();
