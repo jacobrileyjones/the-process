@@ -2461,12 +2461,53 @@
       const ex = draft.exercises[exIdx];
       if (!ex) return;
 
-      const optionsHtml = (ex.swaps || []).map(sw => `
-        <button onclick="attemptExerciseSwap(${exIdx}, '${escapeHtml(sw).replace(/'/g, "\\'")}')" class="w-full text-left sub-card hover:border-emerald-400/50 flex items-center justify-between">
-          <span class="text-xs font-bold text-white">${escapeHtml(sw)}</span>
-          <span class="text-xs text-emerald-400 font-extrabold">Select →</span>
-        </button>
-      `).join('');
+      const todayIso = getTodayISO();
+      const excludedNames = new Set();
+      // Exclude current exercise & any other exercise already queued in today's workout
+      draft.exercises.forEach(item => {
+        if (item && item.name) excludedNames.add(item.name);
+      });
+      // Exclude any exercise already logged earlier today
+      (state.workoutHistory || []).forEach(w => {
+        if (w.date === todayIso) {
+          (w.exercises || []).forEach(loggedEx => {
+            if (loggedEx && loggedEx.name) excludedNames.add(loggedEx.name);
+          });
+        }
+      });
+
+      const isExcludedToday = candidate => {
+        for (const used of excludedNames) {
+          if (areExercisesSimilar(candidate, used)) return true;
+        }
+        return false;
+      };
+
+      const templateDay = DEFAULT_SPLIT.find(d => d.dayNum === state.selectedDay);
+      const templateEx = templateDay?.exercises?.find(te => te.id === ex.id);
+      const candidatePool = [
+        ...(templateEx && templateEx.name !== ex.name ? [templateEx.name] : []),
+        ...(ex.swaps || []),
+        ...(templateEx?.swaps || [])
+      ];
+
+      const uniqueFiltered = [];
+      candidatePool.forEach(cand => {
+        const clean = String(cand || '').trim();
+        if (!clean) return;
+        if (isExcludedToday(clean)) return;
+        if (uniqueFiltered.some(existing => areExercisesSimilar(existing, clean))) return;
+        uniqueFiltered.push(clean);
+      });
+
+      const optionsHtml = uniqueFiltered.length > 0
+        ? uniqueFiltered.map(sw => `
+            <button onclick="attemptExerciseSwap(${exIdx}, '${escapeHtml(sw).replace(/'/g, "\\'")}')" class="w-full text-left sub-card hover:border-emerald-400/50 flex items-center justify-between">
+              <span class="text-xs font-bold text-white">${escapeHtml(sw)}</span>
+              <span class="text-xs text-emerald-400 font-extrabold">Select →</span>
+            </button>
+          `).join('')
+        : `<div class="sub-card text-xs text-slate-400">All built-in swaps for this slot are already in today's session. Enter a custom exercise below or ask Coach Chad!</div>`;
 
       openModal(`
         <div class="flex items-center justify-between mb-2">
@@ -2517,7 +2558,12 @@
 
       // Auto-link PR alias if matching an existing known exercise
       const allKnown = new Set();
-      DEFAULT_SPLIT.forEach(d => d.exercises.forEach(e => { allKnown.add(e.name); (e.swaps || []).forEach(s => allKnown.add(s)); }));
+      let templateMatch = null;
+      DEFAULT_SPLIT.forEach(d => d.exercises.forEach(e => {
+        allKnown.add(e.name);
+        if (areExercisesSimilar(e.name, newName)) templateMatch = e;
+        (e.swaps || []).forEach(s => allKnown.add(s));
+      }));
       state.workoutHistory.forEach(w => (w.exercises || []).forEach(e => allKnown.add(e.name)));
       for (const known of allKnown) {
         if (known !== newName && areExercisesSimilar(known, newName)) {
@@ -2526,7 +2572,9 @@
         }
       }
 
-      const hydrated = lookupLatestWeightAndReps(newName, ex.sets[0]?.weight || 45, ex.sets[0]?.reps || 10);
+      const fallbackWt = templateMatch ? templateMatch.defaultWeight : (ex.sets[0]?.weight ?? 45);
+      const fallbackReps = templateMatch ? templateMatch.defaultReps : (ex.sets[0]?.reps ?? 10);
+      const hydrated = lookupLatestWeightAndReps(newName, fallbackWt, fallbackReps);
       ex.name = newName;
       ex.sets.forEach(s => {
         if (!s.done) {
@@ -3600,17 +3648,23 @@
           <h3 class="text-base font-extrabold text-white">✏️ Edit Workout</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <div class="grid grid-cols-2 gap-2 mb-2.5 text-xs">
+        <div class="grid grid-cols-2 gap-2 mb-2 text-xs">
           <div class="min-w-0">
             <label class="block text-slate-400 font-bold mb-1">Date</label>
             <input type="date" class="input-dark text-xs" value="${escapeHtml(w.date)}" onchange="activeEditWorkoutClone.date = this.value" />
           </div>
           <div class="min-w-0">
-            <label class="block text-slate-400 font-bold mb-1">Title</label>
-            <input type="text" class="input-dark text-xs" value="${escapeHtml(w.title || '')}" onchange="activeEditWorkoutClone.title = this.value" />
+            <label class="block text-slate-400 font-bold mb-1">Duration (MM:SS)</label>
+            <input type="text" inputmode="text" class="input-dark text-xs font-bold" placeholder="45:00"
+              value="${w.durationSec ? formatSecondsMMSS(w.durationSec) : ''}"
+              oninput="activeEditWorkoutClone.durationSec = parseDurationToSeconds(this.value)" />
           </div>
         </div>
-        <div class="space-y-2 max-h-64 overflow-y-auto pr-1">${exBlocks}</div>
+        <div class="mb-2.5 text-xs">
+          <label class="block text-slate-400 font-bold mb-1">Title</label>
+          <input type="text" class="input-dark text-xs" value="${escapeHtml(w.title || '')}" onchange="activeEditWorkoutClone.title = this.value" />
+        </div>
+        <div class="space-y-2 max-h-60 overflow-y-auto pr-1">${exBlocks}</div>
         <button onclick="addMissingExerciseInEditWorkout()" class="btn-secondary w-full mt-2.5 !border-sky-400/40 !text-sky-300">+ Add Missing Exercise</button>
         <div class="mt-2.5">
           <label class="block text-xs text-slate-400 font-bold mb-1">Session Notes</label>
@@ -3794,6 +3848,7 @@
     function openLogMissedSessionModal() {
       activeMissedSessionDraft = {
         date: getTodayISO(),
+        durationStr: '',
         selection: '1',
         customTitle: '',
         notes: '',
@@ -3901,9 +3956,16 @@
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
         <div class="space-y-2.5 text-xs">
-          <div>
-            <label class="block text-slate-400 font-bold mb-1">Date</label>
-            <input type="date" class="input-dark" value="${escapeHtml(d.date)}" onchange="activeMissedSessionDraft.date = this.value" />
+          <div class="grid grid-cols-2 gap-2">
+            <div class="min-w-0">
+              <label class="block text-slate-400 font-bold mb-1">Date</label>
+              <input type="date" class="input-dark" value="${escapeHtml(d.date)}" onchange="activeMissedSessionDraft.date = this.value" />
+            </div>
+            <div class="min-w-0">
+              <label class="block text-slate-400 font-bold mb-1">Duration (MM:SS)</label>
+              <input type="text" inputmode="text" class="input-dark font-bold" placeholder="${isCustom ? '15:00' : '45:00'}"
+                value="${escapeHtml(d.durationStr || '')}" oninput="activeMissedSessionDraft.durationStr = this.value" />
+            </div>
           </div>
           <div>
             <label class="block text-slate-400 font-bold mb-1">Routine Day</label>
@@ -3921,7 +3983,7 @@
               <label class="block text-slate-300 font-extrabold">Exercises, Weights &amp; Reps</label>
               <button onclick="addExerciseInMissedSession()" class="text-[11px] font-extrabold text-sky-400">+ Add Exercise</button>
             </div>
-            <div class="space-y-2 max-h-56 overflow-y-auto pr-0.5">${exBlocksHtml}</div>
+            <div class="space-y-2 max-h-52 overflow-y-auto pr-0.5">${exBlocksHtml}</div>
           </div>
           <div>
             <label class="block text-slate-400 font-bold mb-1">Notes</label>
@@ -3937,6 +3999,7 @@
       const d = activeMissedSessionDraft;
       if (!d) return;
       const date = d.date || getTodayISO();
+      const durationSec = parseDurationToSeconds(d.durationStr);
       const isCustom = d.selection === 'custom';
       const customTitle = (d.customTitle || '').trim() || 'Custom Off-Plan Session';
       const dayNum = isCustom ? 0 : (Number(d.selection) || 1);
@@ -3973,7 +4036,7 @@
         dayNum,
         isCustom,
         title: isCustom ? `✨ ${customTitle}` : template.title,
-        durationSec: 2700,
+        durationSec,
         notes,
         exercises: cleanedExercises
       };
