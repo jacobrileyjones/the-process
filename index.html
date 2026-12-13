@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="THE PROCESS" />
   <title>THE PROCESS — Fitness & Coaching</title>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -39,12 +39,19 @@
       flex-direction: column;
       background: radial-gradient(circle at top center, #111d30 0%, #070b12 58%);
     }
+    .app-top-cap {
+      flex-shrink: 0;
+      height: max(12px, env(safe-area-inset-top));
+      background: #070b12;
+      z-index: 31;
+    }
     .app-header {
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: calc(18px + env(safe-area-inset-top)) 14px 10px 14px;
+      padding: 10px 14px;
+      border-top: 1px solid rgba(148, 163, 184, 0.26);
       border-bottom: 1px solid rgba(148, 163, 184, 0.2);
       background: #070b12;
       z-index: 30;
@@ -244,6 +251,7 @@
 </head>
 <body>
   <div class="app-shell">
+    <div class="app-top-cap"></div>
     <header class="app-header">
       <div class="flex items-center gap-2">
         <div class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400 font-black text-xs">▲</div>
