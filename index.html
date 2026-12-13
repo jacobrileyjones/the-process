@@ -44,10 +44,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
-      border-bottom: 1px solid var(--border-subtle);
-      background: rgba(7, 11, 18, 0.88);
-      backdrop-filter: blur(14px);
+      padding: calc(18px + env(safe-area-inset-top)) 14px 10px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      background: #070b12;
       z-index: 30;
     }
     .app-scroll {
@@ -2824,7 +2823,7 @@
       const lastEntry = state.cardioHistory[state.cardioHistory.length - 1];
 
       container.innerHTML = `
-        <div class="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+        <div class="flex-1 min-h-0 flex flex-col justify-start gap-2.5 overflow-hidden">
           <div class="card !p-3 space-y-2 shrink-0">
             <div>
               <h2 class="text-sm font-black text-white">🏃 Log Cardio or Sauna</h2>
