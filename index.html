@@ -901,21 +901,23 @@
           }
         }
 
-        // 1. Inspect existing row(s) first and PATCH directly (avoids ON CONFLICT unique-constraint errors)
+        // 1. Inspect existing row's exact schema (profile_key vs id, and exact JSON column name)
         const matchingRow = Array.isArray(existingRows)
           ? existingRows.find(r => String(r.profile_key ?? r.id ?? '').trim() === profileKey) || existingRows[0]
           : null;
 
-        let lastErrText = '';
+        let firstRealError = '';
         if (matchingRow && typeof matchingRow === 'object') {
-          const keyCol = matchingRow.profile_key !== undefined ? 'profile_key' : (matchingRow.id !== undefined ? 'id' : 'profile_key');
+          const keyCol = matchingRow.profile_key !== undefined
+            ? 'profile_key'
+            : (matchingRow.id !== undefined ? 'id' : 'profile_key');
           const keyVal = String(matchingRow[keyCol] ?? profileKey).trim();
-          const dataCols = ['state_json', 'data', 'payload', 'state'].filter(c => matchingRow[c] !== undefined);
-          if (dataCols.length === 0) dataCols.push('state_json', 'data', 'payload');
+          const detectedDataCols = ['state_json', 'data', 'payload', 'state'].filter(c => c in matchingRow);
+          const dataCols = detectedDataCols.length > 0 ? detectedDataCols : ['state_json', 'data'];
 
           for (const dCol of dataCols) {
             const patchBody = { [dCol]: stateSnapshot };
-            if (matchingRow.updated_at !== undefined) patchBody.updated_at = new Date().toISOString();
+            if ('updated_at' in matchingRow) patchBody.updated_at = new Date().toISOString();
 
             const patchRes = await fetch(
               `${cleanUrl}/rest/v1/the_process_state?${encodeURIComponent(keyCol)}=eq.${encodeURIComponent(keyVal)}`,
@@ -938,19 +940,54 @@
                 if (!silent) showToast('Saved & pushed to Supabase Cloud!');
                 return true;
               }
-              lastErrText = 'PATCH matched 0 rows (check RLS UPDATE policy in Supabase)';
+              if (!firstRealError) {
+                firstRealError = `Supabase RLS blocked UPDATE on '${keyCol}=${keyVal}' (0 rows updated). Add an UPDATE policy on table 'the_process_state'.`;
+              }
             } else {
               try {
                 const errJson = await patchRes.json();
-                lastErrText = errJson.message || errJson.hint || `HTTP ${patchRes.status}`;
+                if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${patchRes.status}`;
               } catch (_) {
-                lastErrText = `HTTP ${patchRes.status}`;
+                if (!firstRealError) firstRealError = `HTTP ${patchRes.status}`;
               }
             }
           }
+
+          // Try POST upsert strictly using the exact columns confirmed on matchingRow
+          for (const dCol of dataCols) {
+            const upsertBody = { [keyCol]: keyVal, [dCol]: stateSnapshot };
+            if ('updated_at' in matchingRow) upsertBody.updated_at = new Date().toISOString();
+            const postRes = await fetch(
+              `${cleanUrl}/rest/v1/the_process_state?on_conflict=${encodeURIComponent(keyCol)}`,
+              {
+                method: 'POST',
+                headers: {
+                  ...readHeaders,
+                  'Content-Type': 'application/json',
+                  'Prefer': 'resolution=merge-duplicates,return=representation'
+                },
+                body: JSON.stringify(upsertBody)
+              }
+            );
+            if (postRes.ok) {
+              state.cloudStatus = 'synced';
+              state.lastCloudError = '';
+              updateCloudPillUI();
+              if (!silent) showToast('Saved & pushed to Supabase Cloud!');
+              return true;
+            }
+            try {
+              const errJson = await postRes.json();
+              if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${postRes.status}`;
+            } catch (_) {
+              if (!firstRealError) firstRealError = `HTTP ${postRes.status}`;
+            }
+          }
+
+          throw new Error(firstRealError || 'Supabase write failed');
         }
 
-        // 2. Fallback to POST insert/upsert if no existing row was updated
+        // 2. Table had 0 rows — fallback to POST insert/upsert across schema candidates
         const postHeaders = {
           ...readHeaders,
           'Content-Type': 'application/json',
@@ -958,10 +995,9 @@
         };
         const candidates = [
           { conflict: 'profile_key', body: { profile_key: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
-          { conflict: 'id', body: { id: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
-          { conflict: 'id', body: { id: profileKey, data: stateSnapshot, updated_at: new Date().toISOString() } },
           { conflict: 'profile_key', body: { profile_key: profileKey, data: stateSnapshot } },
-          { conflict: 'id', body: { id: profileKey, payload: stateSnapshot } }
+          { conflict: 'id', body: { id: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
+          { conflict: 'id', body: { id: profileKey, data: stateSnapshot } }
         ];
 
         for (const cand of candidates) {
@@ -979,12 +1015,12 @@
           }
           try {
             const errJson = await res.json();
-            lastErrText = errJson.message || errJson.hint || `HTTP ${res.status}`;
+            if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${res.status}`;
           } catch (_) {
-            lastErrText = `HTTP ${res.status}`;
+            if (!firstRealError) firstRealError = `HTTP ${res.status}`;
           }
         }
-        throw new Error(lastErrText || 'HTTP 400');
+        throw new Error(firstRealError || 'HTTP 400');
       } catch (e) {
         state.cloudStatus = 'error';
         state.lastCloudError = String(e.message || 'Unknown error');
