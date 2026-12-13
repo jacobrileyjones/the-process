@@ -862,7 +862,7 @@
       updateCloudPillUI();
       try {
         const cleanUrl = cfg.url.replace(/\/+$/, '');
-        const profileKey = cfg.profileKey || 'default';
+        const profileKey = String(cfg.profileKey || 'default').trim();
         const stateSnapshot = {
           ...state,
           lastCloudError: '',
@@ -901,99 +901,119 @@
           }
         }
 
-        // 1. Inspect existing row's exact schema (profile_key vs id, and exact JSON column name)
+        // 1. Dynamically detect exact key column & JSON data column from Object.keys(matchingRow)
         const matchingRow = Array.isArray(existingRows)
-          ? existingRows.find(r => String(r.profile_key ?? r.id ?? '').trim() === profileKey) || existingRows[0]
+          ? existingRows.find(r => r && typeof r === 'object' && Object.values(r).some(v => String(v ?? '').trim() === profileKey)) || existingRows[0]
           : null;
 
         let firstRealError = '';
         if (matchingRow && typeof matchingRow === 'object') {
-          const keyCol = matchingRow.profile_key !== undefined
-            ? 'profile_key'
-            : (matchingRow.id !== undefined ? 'id' : 'profile_key');
-          const keyVal = String(matchingRow[keyCol] ?? profileKey).trim();
-          const detectedDataCols = ['state_json', 'data', 'payload', 'state'].filter(c => c in matchingRow);
-          const dataCols = detectedDataCols.length > 0 ? detectedDataCols : ['state_json', 'data'];
+          const rowKeys = Object.keys(matchingRow);
+          // Find exact column whose primitive value matches profileKey (e.g., 'key', 'profile_key', 'id', 'user_id', 'profile'),
+          // or fall back to any non-JSON, non-timestamp scalar column present on matchingRow
+          let keyCol = rowKeys.find(k => {
+            const v = matchingRow[k];
+            return (typeof v === 'string' || typeof v === 'number') && String(v).trim() === profileKey;
+          });
+          if (!keyCol) {
+            const preferredKeyCols = ['key', 'profile_key', 'id', 'user_id', 'profile', 'name'];
+            keyCol = preferredKeyCols.find(k => rowKeys.includes(k)) ||
+              rowKeys.find(k => !['updated_at', 'created_at', 'state_json', 'data', 'payload', 'state'].includes(k) && typeof matchingRow[k] !== 'object');
+          }
+          const keyVal = keyCol ? String(matchingRow[keyCol] ?? profileKey).trim() : profileKey;
 
-          for (const dCol of dataCols) {
-            const patchBody = { [dCol]: stateSnapshot };
-            if ('updated_at' in matchingRow) patchBody.updated_at = new Date().toISOString();
+          // Find exact JSON data column present on matchingRow
+          const preferredDataCols = ['state_json', 'data', 'payload', 'state', 'json', 'value'];
+          let dataCols = preferredDataCols.filter(k => rowKeys.includes(k));
+          if (dataCols.length === 0) {
+            dataCols = rowKeys.filter(k => k !== keyCol && !['updated_at', 'created_at'].includes(k) && (typeof matchingRow[k] === 'object' || typeof matchingRow[k] === 'string'));
+          }
 
-            const patchRes = await fetch(
-              `${cleanUrl}/rest/v1/the_process_state?${encodeURIComponent(keyCol)}=eq.${encodeURIComponent(keyVal)}`,
-              {
-                method: 'PATCH',
-                headers: {
-                  ...readHeaders,
-                  'Content-Type': 'application/json',
-                  'Prefer': 'return=representation'
-                },
-                body: JSON.stringify(patchBody)
+          if (keyCol && dataCols.length > 0) {
+            for (const dCol of dataCols) {
+              const patchBody = { [dCol]: stateSnapshot };
+              if (rowKeys.includes('updated_at')) patchBody.updated_at = new Date().toISOString();
+
+              const patchRes = await fetch(
+                `${cleanUrl}/rest/v1/the_process_state?${encodeURIComponent(keyCol)}=eq.${encodeURIComponent(keyVal)}`,
+                {
+                  method: 'PATCH',
+                  headers: {
+                    ...readHeaders,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=representation'
+                  },
+                  body: JSON.stringify(patchBody)
+                }
+              );
+              if (patchRes.ok) {
+                const updated = await patchRes.json().catch(() => []);
+                if (Array.isArray(updated) && updated.length > 0) {
+                  state.cloudStatus = 'synced';
+                  state.lastCloudError = '';
+                  updateCloudPillUI();
+                  if (!silent) showToast('Saved & pushed to Supabase Cloud!');
+                  return true;
+                }
+                if (!firstRealError) {
+                  firstRealError = `Supabase RLS blocked UPDATE on '${keyCol}=${keyVal}' (0 rows updated). Enable UPDATE policy on 'the_process_state'.`;
+                }
+              } else {
+                try {
+                  const errJson = await patchRes.json();
+                  if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${patchRes.status}`;
+                } catch (_) {
+                  if (!firstRealError) firstRealError = `HTTP ${patchRes.status}`;
+                }
               }
-            );
-            if (patchRes.ok) {
-              const updated = await patchRes.json().catch(() => []);
-              if (Array.isArray(updated) && updated.length > 0) {
+            }
+
+            // Try POST upsert strictly using the exact columns confirmed on matchingRow
+            for (const dCol of dataCols) {
+              const upsertBody = { [keyCol]: keyVal, [dCol]: stateSnapshot };
+              if (rowKeys.includes('updated_at')) upsertBody.updated_at = new Date().toISOString();
+              const postRes = await fetch(
+                `${cleanUrl}/rest/v1/the_process_state?on_conflict=${encodeURIComponent(keyCol)}`,
+                {
+                  method: 'POST',
+                  headers: {
+                    ...readHeaders,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'resolution=merge-duplicates,return=representation'
+                  },
+                  body: JSON.stringify(upsertBody)
+                }
+              );
+              if (postRes.ok) {
                 state.cloudStatus = 'synced';
                 state.lastCloudError = '';
                 updateCloudPillUI();
                 if (!silent) showToast('Saved & pushed to Supabase Cloud!');
                 return true;
               }
-              if (!firstRealError) {
-                firstRealError = `Supabase RLS blocked UPDATE on '${keyCol}=${keyVal}' (0 rows updated). Add an UPDATE policy on table 'the_process_state'.`;
-              }
-            } else {
               try {
-                const errJson = await patchRes.json();
-                if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${patchRes.status}`;
+                const errJson = await postRes.json();
+                if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${postRes.status}`;
               } catch (_) {
-                if (!firstRealError) firstRealError = `HTTP ${patchRes.status}`;
+                if (!firstRealError) firstRealError = `HTTP ${postRes.status}`;
               }
             }
-          }
-
-          // Try POST upsert strictly using the exact columns confirmed on matchingRow
-          for (const dCol of dataCols) {
-            const upsertBody = { [keyCol]: keyVal, [dCol]: stateSnapshot };
-            if ('updated_at' in matchingRow) upsertBody.updated_at = new Date().toISOString();
-            const postRes = await fetch(
-              `${cleanUrl}/rest/v1/the_process_state?on_conflict=${encodeURIComponent(keyCol)}`,
-              {
-                method: 'POST',
-                headers: {
-                  ...readHeaders,
-                  'Content-Type': 'application/json',
-                  'Prefer': 'resolution=merge-duplicates,return=representation'
-                },
-                body: JSON.stringify(upsertBody)
-              }
-            );
-            if (postRes.ok) {
-              state.cloudStatus = 'synced';
-              state.lastCloudError = '';
-              updateCloudPillUI();
-              if (!silent) showToast('Saved & pushed to Supabase Cloud!');
-              return true;
-            }
-            try {
-              const errJson = await postRes.json();
-              if (!firstRealError) firstRealError = errJson.message || errJson.hint || `HTTP ${postRes.status}`;
-            } catch (_) {
-              if (!firstRealError) firstRealError = `HTTP ${postRes.status}`;
-            }
+          } else {
+            firstRealError = `Detected columns [${rowKeys.join(', ')}], but could not match key/data column.`;
           }
 
           throw new Error(firstRealError || 'Supabase write failed');
         }
 
-        // 2. Table had 0 rows — fallback to POST insert/upsert across schema candidates
+        // 2. Table had 0 rows — fallback to POST insert/upsert across common schema candidates
         const postHeaders = {
           ...readHeaders,
           'Content-Type': 'application/json',
           'Prefer': 'resolution=merge-duplicates,return=representation'
         };
         const candidates = [
+          { conflict: 'key', body: { key: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
+          { conflict: 'key', body: { key: profileKey, data: stateSnapshot } },
           { conflict: 'profile_key', body: { profile_key: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
           { conflict: 'profile_key', body: { profile_key: profileKey, data: stateSnapshot } },
           { conflict: 'id', body: { id: profileKey, state_json: stateSnapshot, updated_at: new Date().toISOString() } },
@@ -1537,7 +1557,7 @@
 
             if (tbl === 'the_process_state') {
               rows.forEach((r, idx) => {
-                const rowKey = String(r.profile_key ?? r.id ?? `row_${idx}`);
+                const rowKey = String(r.profile_key ?? r.id ?? r.key ?? `row_${idx}`);
                 const ext = extractFromAny(r);
                 snapshots.push({
                   source: `Supabase (${tbl} • ${rowKey})`,
@@ -2002,7 +2022,7 @@
         });
       });
       if (maxEffortCount >= 3) {
-        return 'Coach Chad Fatigue Note: You logged multiple 5/5 max-effort sets recently—keep 1–2 reps in reserve today unless warm-ups feel explosive.';
+        return 'Coach Chad Fatigue Note: You logged multiple 5/5 max-effort sets recently—keep 1–2 reps in the tank today unless warm-ups feel explosive.';
       }
       const waveIdx = (((state.currentWeek || 1) - 1) % 4) + 1;
       const wave = WAVE_GUIDANCE[waveIdx] || WAVE_GUIDANCE[1];
