@@ -606,14 +606,15 @@
       workoutHistory: [],
       cardioHistory: [],
       weightHistory: [],
+      deletedIds: [],
       stopwatchElapsedMs: 0,
       stopwatchRunning: false,
       stopwatchStartedAt: null,
       cardioDraft: {
         modality: 'Running',
         date: getTodayISO(),
-        durationStr: '20:00',
-        distanceStr: '2.00',
+        durationStr: '',
+        distanceStr: '',
         notes: ''
       },
       coachMessages: [
@@ -668,6 +669,9 @@
       if (!w) return 'Lifting Session';
       const rawTitle = String(w.title || '').trim();
       const genericTitles = ['', 'lifting session', 'workout', 'strength session'];
+      if (w.isCustom || Number(w.dayNum) === 0) {
+        return rawTitle ? (rawTitle.startsWith('✨') ? rawTitle : `✨ ${rawTitle}`) : '✨ Custom Session';
+      }
       const split = DEFAULT_SPLIT.find(d => d.dayNum === Number(w.dayNum));
       const canonicalPrefix = (w.week && w.dayNum && split)
         ? `W${w.week} D${w.dayNum} • ${split.shortTitle}`
@@ -822,6 +826,13 @@
       } catch (e) {
         console.warn('Setup hash parse error:', e);
       }
+      // Always refresh Cardio & Sauna draft date to today's local date on load
+      if (!state.cardioDraft || typeof state.cardioDraft !== 'object') {
+        state.cardioDraft = { modality: 'Running', date: getTodayISO(), durationStr: '', distanceStr: '', notes: '' };
+      } else {
+        state.cardioDraft.date = getTodayISO();
+      }
+      if (!Array.isArray(state.deletedIds)) state.deletedIds = [];
     }
 
     function updateCloudPillUI() {
@@ -1171,15 +1182,55 @@
           return false;
         }
 
-        state.workoutHistory = bestExtracted.workoutHistory;
-        state.cardioHistory = bestExtracted.cardioHistory;
-        state.weightHistory = bestExtracted.weightHistory;
-        if (Array.isArray(bestExtracted.coachMessages) && bestExtracted.coachMessages.length > 0) {
+        // Non-destructive merge: keep any local entries logged before restart that haven't synced to Supabase yet,
+        // while respecting intentional deletes recorded in deletedIds
+        const deletedSet = new Set([
+          ...(Array.isArray(state.deletedIds) ? state.deletedIds : []),
+          ...(Array.isArray(bestExtracted.deletedIds) ? bestExtracted.deletedIds : [])
+        ]);
+        state.deletedIds = Array.from(deletedSet).slice(-300);
+
+        const localWorkouts = Array.isArray(state.workoutHistory) ? state.workoutHistory : [];
+        const localCardio = Array.isArray(state.cardioHistory) ? state.cardioHistory : [];
+        const localWeights = Array.isArray(state.weightHistory) ? state.weightHistory : [];
+
+        const remoteWIds = new Set((bestExtracted.workoutHistory || []).map(w => w.id).filter(Boolean));
+        const remoteCIds = new Set((bestExtracted.cardioHistory || []).map(c => c.id).filter(Boolean));
+        const remoteWtDates = new Set((bestExtracted.weightHistory || []).map(wt => wt.date).filter(Boolean));
+
+        const unsyncedLocalWorkouts = localWorkouts.filter(w => w.id && !remoteWIds.has(w.id) && !deletedSet.has(w.id));
+        const unsyncedLocalCardio = localCardio.filter(c => c.id && !remoteCIds.has(c.id) && !deletedSet.has(c.id));
+        const unsyncedLocalWeights = localWeights.filter(wt => wt.date && !remoteWtDates.has(wt.date));
+
+        const wMergedMap = new Map();
+        [...(bestExtracted.workoutHistory || []), ...localWorkouts].forEach(w => {
+          if (w && w.id && deletedSet.has(w.id)) return;
+          const key = w.id || `${w.date}_${w.title}_${(w.exercises || []).length}`;
+          wMergedMap.set(key, w);
+        });
+
+        const cMergedMap = new Map();
+        [...(bestExtracted.cardioHistory || []), ...localCardio].forEach(c => {
+          if (c && c.id && deletedSet.has(c.id)) return;
+          const key = c.id || `${c.date}_${c.modality}_${c.durationSec}`;
+          cMergedMap.set(key, c);
+        });
+
+        const wtMergedMap = new Map();
+        [...(bestExtracted.weightHistory || []), ...localWeights].forEach(wt => {
+          if (wt && wt.date) wtMergedMap.set(wt.date, wt);
+        });
+
+        state.workoutHistory = Array.from(wMergedMap.values());
+        state.cardioHistory = Array.from(cMergedMap.values());
+        state.weightHistory = Array.from(wtMergedMap.values()).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+        if (Array.isArray(bestExtracted.coachMessages) && bestExtracted.coachMessages.length > (state.coachMessages || []).length) {
           state.coachMessages = bestExtracted.coachMessages;
         }
-        if (bestExtracted.dayDrafts) state.dayDrafts = bestExtracted.dayDrafts;
-        if (bestExtracted.swapTargets) state.swapTargets = bestExtracted.swapTargets;
-        if (bestExtracted.exerciseAliases) state.exerciseAliases = bestExtracted.exerciseAliases;
+        if (bestExtracted.dayDrafts) state.dayDrafts = { ...bestExtracted.dayDrafts, ...(state.dayDrafts || {}) };
+        if (bestExtracted.swapTargets) state.swapTargets = { ...bestExtracted.swapTargets, ...(state.swapTargets || {}) };
+        if (bestExtracted.exerciseAliases) state.exerciseAliases = { ...bestExtracted.exerciseAliases, ...(state.exerciseAliases || {}) };
         state.cloudStatus = 'synced';
 
         // Jump calendar to most recent logged month if current calendar month has no entries
@@ -1203,8 +1254,11 @@
         saveStateLocally(false);
         updateCloudPillUI();
         renderActiveTab();
+        if (unsyncedLocalWorkouts.length > 0 || unsyncedLocalCardio.length > 0 || unsyncedLocalWeights.length > 0) {
+          pushStateToCloud(true);
+        }
         if (!silent) {
-          showToast(`Pulled ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio/sauna logs!`);
+          showToast(`Synced ${state.workoutHistory.length} workouts & ${state.cardioHistory.length} cardio/sauna logs!`);
         }
         return true;
       } catch (e) {
@@ -1522,6 +1576,7 @@
     }
 
     function detectDayNumFromWorkout(w) {
+      if (w.isCustom || Number(w.dayNum) === 0) return 0;
       if (w.title) {
         const mDay = String(w.title).match(/Day\s*(\d)/i) || String(w.title).match(/\bD(\d)\b/i);
         if (mDay) {
@@ -1586,18 +1641,20 @@
         return String(a.id || '').localeCompare(String(b.id || ''));
       });
 
-      const total = state.workoutHistory.length;
-      const latest = state.workoutHistory[total - 1];
+      const plannedSessions = state.workoutHistory.filter(w => !w.isCustom && Number(w.dayNum) !== 0);
+      if (plannedSessions.length === 0) return;
+
+      const total = plannedSessions.length;
+      const latest = plannedSessions[total - 1];
       const latestDetectedDay = detectDayNumFromWorkout(latest) || ((total - 1) % 5) + 1;
       const latestExplicitWeek = Number(latest.week) >= 1 ? Number(latest.week) : Math.ceil(total / 5);
 
-      // Anchor backward 1-by-1 from the latest completed session so every prior week & day
-      // has clean, unbroken checkmarks without gaps or 4-week wrap-around
+      // Anchor backward 1-by-1 across planned sessions only so custom off-plan workouts never shift W# D1-D5
       let curWeek = latestExplicitWeek;
       let curDay = latestDetectedDay;
       for (let i = total - 1; i >= 0; i--) {
-        state.workoutHistory[i].week = curWeek;
-        state.workoutHistory[i].dayNum = curDay;
+        plannedSessions[i].week = curWeek;
+        plannedSessions[i].dayNum = curDay;
         curDay--;
         if (curDay < 1) {
           curDay = 5;
@@ -1813,6 +1870,7 @@
       if (!state.dayDrafts[key]) {
         state.dayDrafts[key] = {
           skipped: false,
+          customTitle: '',
           notes: '',
           exercises: template.exercises.map(ex => {
             const hydrated = lookupLatestWeightAndReps(ex.name, ex.defaultWeight, ex.defaultReps);
@@ -1993,14 +2051,14 @@
                 <div class="inline-flex items-center gap-2 bg-slate-900 border border-slate-700/80 rounded-full px-2.5 py-1">
                   <button onclick="stepWorkoutWeek(-1)" class="text-xs font-black text-slate-300 px-1">‹</button>
                   <span class="text-xs font-black text-emerald-400">W${week} D${dayNum}</span>
-                  <button onclick="stepWorkoutWeek(1)" class="text-xs font-black text-slate-300 px-1">›</button>
-                </div>
-                <span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-[11px] font-extrabold text-sky-300">Up Next: ${upNextLabel}</span>
-              </div>
-              <button onclick="openRoutineSwapModal()" class="btn-secondary !py-1.5 !px-3 text-xs shrink-0">⇄ Swap Routine</button>
-            </div>
+            <div class="text-base font-black text-white leading-snug">${escapeHtml(draft.customTitle ? `✨ ${draft.customTitle}` : template.title)}</div>
 
-            <div class="text-base font-black text-white leading-snug">${escapeHtml(template.title)}</div>
+            ${draft.customTitle ? `
+              <div class="p-2.5 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-between text-xs">
+                <span class="text-sky-300 font-bold">✨ Off-Plan Custom Session (Won't shift W${week} D${dayNum} rotation)</span>
+                <button onclick="clearCustomWorkoutDraftMode()" class="font-extrabold text-white underline">Reset</button>
+              </div>
+            ` : ''}
 
             ${draft.skipped ? `
               <div class="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-between text-xs">
@@ -2393,10 +2451,49 @@
           <button onclick="applyManualWeekAndDay()" class="btn-primary w-full !py-2 text-xs">Apply Active Week &amp; Day</button>
         </div>
         <div class="space-y-1.5 mb-3">${dayButtons}</div>
+        <div class="sub-card mb-3 space-y-2">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">✨ Custom / Off-Plan Workout (Today Only)</div>
+          <input id="todayCustomWorkoutTitle" class="input-dark text-xs" placeholder="e.g., Hotel Gym, Arms & Core, Full Body..." value="${escapeHtml(draft.customTitle || '')}" />
+          <button onclick="startCustomWorkoutDraftToday()" class="btn-secondary w-full !py-2 text-xs !border-sky-400/40 !text-sky-300">Start Custom Off-Plan Session</button>
+        </div>
         <button onclick="toggleSkipDay(${!draft.skipped}); closeModal();" class="btn-secondary w-full !border-amber-400/40 !text-amber-300">
           ${draft.skipped ? '↩ Undo Skip Day' : '⏭ Skip Day for Week ' + state.currentWeek}
         </button>
       `);
+    }
+
+    function startCustomWorkoutDraftToday() {
+      const titleInput = (document.getElementById('todayCustomWorkoutTitle')?.value || '').trim();
+      const customName = titleInput || 'Custom Off-Plan Session';
+      const draft = getOrCreateDayDraft(state.currentWeek, state.selectedDay);
+      draft.customTitle = customName;
+      draft.exercises = [
+        {
+          id: 'custom_' + Date.now(),
+          name: 'Custom Exercise 1',
+          muscle: 'Custom',
+          cue: 'Tap ⇄ Swap or edit sets/weights as needed.',
+          swaps: [],
+          effort: 3,
+          superset: false,
+          sets: [
+            { weight: 45, reps: 10, done: false, warmup: false },
+            { weight: 45, reps: 10, done: false, warmup: false },
+            { weight: 45, reps: 10, done: false, warmup: false }
+          ]
+        }
+      ];
+      saveStateLocally();
+      closeModal();
+      renderWorkoutTab();
+      showToast(`Started custom session: ${customName}`);
+    }
+
+    function clearCustomWorkoutDraftMode() {
+      delete state.dayDrafts[`${state.currentWeek}_${state.selectedDay}`];
+      saveStateLocally();
+      renderWorkoutTab();
+      showToast('Restored scheduled routine.');
     }
 
     function applyManualWeekAndDay() {
@@ -2461,14 +2558,16 @@
       const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
       const draft = getOrCreateDayDraft(week, dayNum);
       const durationSec = getElapsedStopwatchSeconds();
+      const isCustom = Boolean(draft.customTitle);
 
       const loggedEntry = {
         id: 'w_' + Date.now(),
         date: getTodayISO(),
         timestamp: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
         week,
-        dayNum,
-        title: `W${week} D${dayNum} • ${template.shortTitle}`,
+        dayNum: isCustom ? 0 : dayNum,
+        isCustom,
+        title: isCustom ? `✨ ${draft.customTitle}` : `W${week} D${dayNum} • ${template.shortTitle}`,
         durationSec,
         notes: draft.notes || '',
         exercises: draft.exercises.map(ex => {
@@ -2497,22 +2596,25 @@
       state.workoutHistory.push(loggedEntry);
       delete state.dayDrafts[`${week}_${dayNum}`];
 
-      // Advance continuously to the next day/week (unlimited weeks)
-      let nextDay = dayNum + 1;
+      // Advance continuously to the next day/week only for planned cycle sessions
+      let nextDay = dayNum;
       let nextWeek = week;
-      if (nextDay > 5) {
-        nextDay = 1;
-        nextWeek = week + 1;
+      if (!isCustom) {
+        nextDay = dayNum + 1;
+        if (nextDay > 5) {
+          nextDay = 1;
+          nextWeek = week + 1;
+        }
+        state.currentWeek = nextWeek;
+        state.selectedDay = nextDay;
       }
-      state.currentWeek = nextWeek;
-      state.selectedDay = nextDay;
 
       resetStopwatch();
       timerPromptDismissedThisSession = false;
       saveStateLocally();
       closeModal();
       renderWorkoutTab();
-      showToast(`Workout saved! Up next: W${nextWeek} D${nextDay}`);
+      showToast(isCustom ? `Custom session saved! Still on W${nextWeek} D${nextDay}` : `Workout saved! Up next: W${nextWeek} D${nextDay}`);
       pushStateToCloud(true);
     }
 
@@ -2526,8 +2628,8 @@
       const draft = state.cardioDraft || {
         modality: 'Running',
         date: getTodayISO(),
-        durationStr: '20:00',
-        distanceStr: '2.00',
+        durationStr: '',
+        distanceStr: '',
         notes: ''
       };
       const modCfg = CARDIO_MODALITIES[draft.modality] || CARDIO_MODALITIES['Running'];
@@ -2659,6 +2761,8 @@
 
       state.cardioHistory.push(entry);
       sortCardioHistoryChronologically();
+      state.cardioDraft.durationStr = '';
+      state.cardioDraft.distanceStr = '';
       state.cardioDraft.notes = '';
       saveStateLocally();
       renderCardioTab();
@@ -3518,6 +3622,8 @@
     }
 
     function applyDeleteHistoryEntry(type, id) {
+      if (!Array.isArray(state.deletedIds)) state.deletedIds = [];
+      if (id && !state.deletedIds.includes(id)) state.deletedIds.push(id);
       if (type === 'workout') {
         state.workoutHistory = state.workoutHistory.filter(w => w.id !== id);
       } else {
@@ -3531,7 +3637,8 @@
     }
 
     function openLogMissedSessionModal() {
-      const dayOpts = DEFAULT_SPLIT.map(d => `<option value="${d.dayNum}">Day ${d.dayNum} — ${escapeHtml(d.title)}</option>`).join('');
+      const dayOpts = DEFAULT_SPLIT.map(d => `<option value="${d.dayNum}">Day ${d.dayNum} — ${escapeHtml(d.title)}</option>`).join('')
+        + `<option value="custom">✨ Custom / Off-Plan Session</option>`;
       openModal(`
         <div class="flex items-center justify-between mb-2">
           <h3 class="text-base font-extrabold text-white">+ Log Missed / Past Lifting Session</h3>
@@ -3544,7 +3651,11 @@
           </div>
           <div>
             <label class="block text-slate-400 font-bold mb-1">Routine Day</label>
-            <select id="missedDayInput" class="input-dark">${dayOpts}</select>
+            <select id="missedDayInput" class="input-dark" onchange="document.getElementById('missedCustomTitleWrap').classList.toggle('hidden', this.value !== 'custom')">${dayOpts}</select>
+          </div>
+          <div id="missedCustomTitleWrap" class="hidden">
+            <label class="block text-sky-400 font-bold mb-1">Custom Session Title</label>
+            <input id="missedCustomTitleInput" type="text" class="input-dark" placeholder="e.g., Hotel Gym, Arms & Core, Full Body..." />
           </div>
           <div>
             <label class="block text-slate-400 font-bold mb-1">Notes</label>
@@ -3557,7 +3668,10 @@
 
     function saveMissedWorkoutSession() {
       const date = document.getElementById('missedDateInput')?.value || getTodayISO();
-      const dayNum = Number(document.getElementById('missedDayInput')?.value) || 1;
+      const rawSelection = document.getElementById('missedDayInput')?.value || '1';
+      const isCustom = rawSelection === 'custom';
+      const customTitle = (document.getElementById('missedCustomTitleInput')?.value || '').trim() || 'Custom Off-Plan Session';
+      const dayNum = isCustom ? 0 : (Number(rawSelection) || 1);
       const notes = document.getElementById('missedNotesInput')?.value || '';
       const template = DEFAULT_SPLIT.find(d => d.dayNum === dayNum) || DEFAULT_SPLIT[0];
 
@@ -3567,29 +3681,45 @@
         timestamp: 'Logged',
         week: state.currentWeek || 1,
         dayNum,
-        title: template.title,
+        isCustom,
+        title: isCustom ? `✨ ${customTitle}` : template.title,
         durationSec: 2700,
         notes,
-        exercises: template.exercises.map(ex => {
-          const hydrated = lookupLatestWeightAndReps(ex.name, ex.defaultWeight, ex.defaultReps);
-          return {
-            name: ex.name,
-            muscle: ex.muscle,
-            effort: 3,
-            sets: Array.from({ length: ex.sets }, () => ({
-              weight: hydrated.weight,
-              reps: hydrated.reps,
-              warmup: false
-            }))
-          };
-        })
+        exercises: isCustom
+          ? [
+              {
+                name: 'Custom Exercise 1',
+                muscle: 'Custom',
+                effort: 3,
+                sets: [{ weight: 45, reps: 10, warmup: false }]
+              }
+            ]
+          : template.exercises.map(ex => {
+              const hydrated = lookupLatestWeightAndReps(ex.name, ex.defaultWeight, ex.defaultReps);
+              return {
+                name: ex.name,
+                muscle: ex.muscle,
+                effort: 3,
+                sets: Array.from({ length: ex.sets }, () => ({
+                  weight: hydrated.weight,
+                  reps: hydrated.reps,
+                  warmup: false
+                }))
+              };
+            })
       };
 
       state.workoutHistory.push(entry);
+      syncWorkoutCycleProgression(false);
       saveStateLocally();
       closeModal();
       renderProgressTab();
-      showToast('Past workout logged!');
+      if (isCustom) {
+        openEditWorkoutModal(entry.id);
+        showToast('Custom session created — add your exercises & sets!');
+      } else {
+        showToast('Past workout logged!');
+      }
       pushStateToCloud(true);
     }
 
@@ -3842,6 +3972,9 @@ User Message: ${userPrompt}`;
         if (btn) btn.classList.toggle('active', t === tab);
       });
       renderActiveTab();
+      if (state.cloudStatus === 'error' && state.cloudConfig?.url && state.cloudConfig?.anonKey) {
+        pushStateToCloud(true);
+      }
     }
 
     function renderActiveTab() {
@@ -3870,6 +4003,16 @@ User Message: ${userPrompt}`;
       }
     }
 
+    window.addEventListener('online', () => {
+      if (state.cloudStatus === 'error' && state.cloudConfig?.url && state.cloudConfig?.anonKey) {
+        pushStateToCloud(true);
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.cloudStatus === 'error' && state.cloudConfig?.url && state.cloudConfig?.anonKey) {
+        pushStateToCloud(true);
+      }
+    });
     window.addEventListener('load', initApp);
   </script>
 </body>
