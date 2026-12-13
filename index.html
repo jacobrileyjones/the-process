@@ -52,15 +52,26 @@
     }
     .app-scroll {
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       padding: 12px 12px 92px 12px;
     }
-    .app-scroll.locked-tab {
-      overflow: hidden;
+    .app-locked {
+      flex: 1;
+      min-height: 0;
+      height: 100%;
+      overflow: hidden !important;
+      overscroll-behavior: none;
+      touch-action: none;
       display: flex;
       flex-direction: column;
-      padding: 10px 12px 10px 12px;
+      padding: 8px 12px 8px 12px;
+    }
+    #coachChatFeed {
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
     .bottom-nav {
       flex-shrink: 0;
@@ -915,8 +926,6 @@
         let firstRealError = '';
         if (matchingRow && typeof matchingRow === 'object') {
           const rowKeys = Object.keys(matchingRow);
-          // Find exact column whose primitive value matches profileKey (e.g., 'key', 'profile_key', 'id', 'user_id', 'profile'),
-          // or fall back to any non-JSON, non-timestamp scalar column present on matchingRow
           let keyCol = rowKeys.find(k => {
             const v = matchingRow[k];
             return (typeof v === 'string' || typeof v === 'number') && String(v).trim() === profileKey;
@@ -928,7 +937,6 @@
           }
           const keyVal = keyCol ? String(matchingRow[keyCol] ?? profileKey).trim() : profileKey;
 
-          // Find exact JSON data column present on matchingRow
           const preferredDataCols = ['state_json', 'data', 'payload', 'state', 'json', 'value'];
           let dataCols = preferredDataCols.filter(k => rowKeys.includes(k));
           if (dataCols.length === 0) {
@@ -1755,7 +1763,6 @@
       sortCardioHistoryChronologically();
       if (!Array.isArray(state.workoutHistory) || state.workoutHistory.length === 0) return;
 
-      // Sort chronologically by date + exact epoch/clock timestamp
       state.workoutHistory.sort((a, b) => {
         const dCmp = (a.date || '').localeCompare(b.date || '');
         if (dCmp !== 0) return dCmp;
@@ -1773,7 +1780,6 @@
       const latestDetectedDay = detectDayNumFromWorkout(latest) || ((total - 1) % 5) + 1;
       const latestExplicitWeek = Number(latest.week) >= 1 ? Number(latest.week) : Math.ceil(total / 5);
 
-      // Anchor backward 1-by-1 across planned sessions only so custom off-plan workouts never shift W# D1-D5
       let curWeek = latestExplicitWeek;
       let curDay = latestDetectedDay;
       for (let i = total - 1; i >= 0; i--) {
@@ -2049,7 +2055,6 @@
         w => Number(w.week) === week && Number(w.dayNum) === dayNum
       );
 
-      // Determine Up Next day based on latest logged workout (continuous weeks, never capped at 4)
       const latestWorkout = state.workoutHistory[state.workoutHistory.length - 1];
       let upNextLabel = `W${week} D${dayNum}`;
       if (latestWorkout && latestWorkout.week && latestWorkout.dayNum) {
@@ -2469,11 +2474,9 @@
 
       const todayIso = getTodayISO();
       const excludedNames = new Set();
-      // Exclude current exercise & any other exercise already queued in today's workout
       draft.exercises.forEach(item => {
         if (item && item.name) excludedNames.add(item.name);
       });
-      // Exclude any exercise already logged earlier today
       (state.workoutHistory || []).forEach(w => {
         if (w.date === todayIso) {
           (w.exercises || []).forEach(loggedEx => {
@@ -2562,7 +2565,6 @@
       const ex = draft.exercises[exIdx];
       if (!ex) return;
 
-      // Auto-link PR alias if matching an existing known exercise
       const allKnown = new Set();
       let templateMatch = null;
       DEFAULT_SPLIT.forEach(d => d.exercises.forEach(e => {
@@ -2775,7 +2777,6 @@
       state.workoutHistory.push(loggedEntry);
       delete state.dayDrafts[`${week}_${dayNum}`];
 
-      // Advance continuously to the next day/week only for planned cycle sessions
       let nextDay = dayNum;
       let nextWeek = week;
       if (!isCustom) {
@@ -2823,70 +2824,70 @@
       const lastEntry = state.cardioHistory[state.cardioHistory.length - 1];
 
       container.innerHTML = `
-        <div class="flex-1 min-h-0 flex flex-col justify-between gap-2.5 overflow-hidden">
-          <div class="card space-y-2.5 shrink-0">
+        <div class="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+          <div class="card !p-3 space-y-2 shrink-0">
             <div>
-              <h2 class="text-base font-black text-white">🏃 Log Cardio or Sauna</h2>
-              <p class="text-xs text-slate-400">Supports MM:SS durations, modality-specific distances &amp; heat recovery</p>
+              <h2 class="text-sm font-black text-white">🏃 Log Cardio or Sauna</h2>
+              <p class="text-[11px] text-slate-400">MM:SS durations, modality distances &amp; heat recovery</p>
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1">Modality</label>
-              <select class="input-dark font-bold" onchange="updateCardioDraftField('modality', this.value)">
+              <label class="block text-[11px] font-bold text-slate-300 mb-0.5">Modality</label>
+              <select class="input-dark !py-1.5 font-bold text-xs" onchange="updateCardioDraftField('modality', this.value)">
                 ${modalityOptions}
               </select>
             </div>
 
             <div class="grid grid-cols-2 gap-2">
               <div class="min-w-0">
-                <label class="block text-xs font-bold text-slate-300 mb-1">Date</label>
-                <input type="date" class="input-dark" value="${escapeHtml(draft.date)}" onchange="updateCardioDraftField('date', this.value)" />
+                <label class="block text-[11px] font-bold text-slate-300 mb-0.5">Date</label>
+                <input type="date" class="input-dark !py-1.5 text-xs" value="${escapeHtml(draft.date)}" onchange="updateCardioDraftField('date', this.value)" />
               </div>
               <div class="min-w-0">
-                <label class="block text-xs font-bold text-slate-300 mb-1">Duration (MM:SS)</label>
-                <input type="text" inputmode="text" class="input-dark font-bold" placeholder="20:00"
+                <label class="block text-[11px] font-bold text-slate-300 mb-0.5">Duration (MM:SS)</label>
+                <input type="text" inputmode="text" class="input-dark !py-1.5 font-bold text-xs" placeholder="20:00"
                   value="${escapeHtml(draft.durationStr)}" oninput="updateCardioDraftField('durationStr', this.value, true)" />
               </div>
             </div>
 
             ${modCfg.hasDistance ? `
               <div>
-                <label class="block text-xs font-bold text-slate-300 mb-1">${escapeHtml(modCfg.unitLabel)} (${escapeHtml(modCfg.unit)})</label>
-                <input type="number" inputmode="decimal" step="any" class="input-dark font-bold" placeholder="0.00"
+                <label class="block text-[11px] font-bold text-slate-300 mb-0.5">${escapeHtml(modCfg.unitLabel)} (${escapeHtml(modCfg.unit)})</label>
+                <input type="number" inputmode="decimal" step="any" class="input-dark !py-1.5 font-bold text-xs" placeholder="0.00"
                   value="${escapeHtml(draft.distanceStr)}" oninput="updateCardioDraftField('distanceStr', this.value, true)" />
               </div>
             ` : `
-              <div class="sub-card text-xs text-amber-300 font-semibold">🌡️ Sauna logs Time &amp; Notes only (no distance required).</div>
+              <div class="sub-card !py-1.5 !px-2.5 text-[11px] text-amber-300 font-semibold">🌡️ Sauna logs Time &amp; Notes only (no distance required).</div>
             `}
 
-            <div id="cardioPacePreviewBox" class="${pacePreview ? '' : 'hidden'} p-2.5 rounded-xl bg-sky-500/12 border border-sky-400/35 text-xs font-extrabold text-sky-300">
+            <div id="cardioPacePreviewBox" class="${pacePreview ? '' : 'hidden'} p-2 rounded-xl bg-sky-500/12 border border-sky-400/35 text-[11px] font-extrabold text-sky-300">
               ⚡ ${escapeHtml(pacePreview)}
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1">Notes</label>
-              <input type="text" class="input-dark text-xs" placeholder="Zone 2 heart rate, incline, sauna temp..."
+              <label class="block text-[11px] font-bold text-slate-300 mb-0.5">Notes</label>
+              <input type="text" class="input-dark !py-1.5 text-xs" placeholder="Zone 2 heart rate, incline, sauna temp..."
                 value="${escapeHtml(draft.notes)}" onchange="updateCardioDraftField('notes', this.value)" />
             </div>
 
-            <button onclick="saveCardioSession()" class="btn-primary w-full !py-2.5 text-sm">✓ Save ${escapeHtml(draft.modality)}</button>
+            <button onclick="saveCardioSession()" class="btn-primary w-full !py-2.5 text-xs">✓ Save ${escapeHtml(draft.modality)}</button>
           </div>
 
           ${lastEntry ? `
             <div class="card !p-2.5 shrink-0">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Last Logged Session</span>
-                <button onclick="switchTab('progress')" class="text-xs font-extrabold text-emerald-400">View All in Progress →</button>
+                <button onclick="switchTab('progress')" class="text-[11px] font-extrabold text-emerald-400">View All in Progress →</button>
               </div>
               <div class="sub-card !p-2 flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold text-white truncate">${escapeHtml(lastEntry.modality)} • ${formatDisplayDate(lastEntry.date)}</div>
-                  <div class="text-xs text-slate-300 mt-0.5 truncate">
+                  <div class="text-[11px] text-slate-300 mt-0.5 truncate">
                     ${formatSecondsMMSS(lastEntry.durationSec)}${lastEntry.distance ? ` • ${lastEntry.distance} ${escapeHtml(lastEntry.unit || '')}` : ''}
                     ${lastEntry.paceText ? ` • <span class="text-sky-300 font-bold">${escapeHtml(lastEntry.paceText)}</span>` : ''}
                   </div>
                 </div>
-                <button onclick="openEditCardioModal('${lastEntry.id}')" class="btn-secondary !py-1.5 !px-2.5 text-xs shrink-0">✏️ Edit Entry</button>
+                <button onclick="openEditCardioModal('${lastEntry.id}')" class="btn-secondary !py-1 !px-2 text-[11px] shrink-0">✏️ Edit Entry</button>
               </div>
             </div>
           ` : ''}
@@ -2960,7 +2961,6 @@
 
       let streak = 0;
       const cursor = new Date();
-      // Check today; if not logged yet today, check starting yesterday
       const todayIso = getTodayISO();
       if (!activeDates.has(todayIso)) {
         cursor.setDate(cursor.getDate() - 1);
@@ -2997,7 +2997,6 @@
       const monthSauna = monthCardioAll.filter(c => c.isSauna || (c.modality || '').toLowerCase().includes('sauna'));
       const monthCardioOnly = monthCardioAll.filter(c => !c.isSauna && !(c.modality || '').toLowerCase().includes('sauna'));
 
-      // Day activity map for 3-dot calendar & All-3 Triple Days
       const dayMap = {};
       monthWorkouts.forEach(w => {
         dayMap[w.date] = dayMap[w.date] || { lift: false, cardio: false, sauna: false };
@@ -3030,7 +3029,6 @@
       const sortedWeights = [...(state.weightHistory || [])].sort((a, b) => a.date.localeCompare(b.date));
       const latestWeight = sortedWeights[sortedWeights.length - 1];
 
-      // Modality aggregation for Monthly Summary
       const byModality = {};
       monthCardioOnly.forEach(c => {
         const key = c.modality || 'Cardio';
@@ -3050,7 +3048,6 @@
         `;
       }).join('');
 
-      // Card 1: Collapsible Monthly Summary (Compact Screenshot-Ready Fit)
       const summaryCardHtml = state.summarySectionOpen
         ? `
           <div class="card !p-2.5 space-y-1.5">
@@ -3118,7 +3115,6 @@
           </div>
         `;
 
-      // Card 2: Monthly 3-Dot Calendar (Compact Screenshot-Ready Fit)
       let calCellsHtml = '';
       for (let i = 0; i < firstWeekday; i++) {
         calCellsHtml += `<div></div>`;
@@ -3143,10 +3139,8 @@
         `;
       }
 
-      // Card 3: PRs & History Sparklines (Below Calendar)
       const prsCardHtml = renderPRsAndSparklinesCard();
 
-      // Card 4: Month-Scoped Chronological Timeline
       const combinedTimeline = [];
       monthWorkouts.forEach(w => combinedTimeline.push({ type: 'workout', date: w.date, id: w.id, item: w }));
       monthCardioAll.forEach(c => combinedTimeline.push({ type: 'cardio', date: c.date, id: c.id, item: c }));
@@ -4079,27 +4073,27 @@
       `).join('');
 
       container.innerHTML = `
-        <div class="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
-          <div class="card !p-3 shrink-0">
-            <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+          <div class="card !p-2.5 shrink-0">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
               <div>
-                <h2 class="text-base font-black text-white">🧠 Coach Chad AI</h2>
-                <p class="text-[11px] text-slate-400">Powered by Gemini 3 Flash • Full training &amp; recovery context</p>
+                <h2 class="text-sm font-black text-white">🧠 Coach Chad AI</h2>
+                <p class="text-[10.5px] text-slate-400">Powered by Gemini 3 Flash • Full training &amp; recovery context</p>
               </div>
-              <button onclick="openCloudSyncModal()" class="btn-secondary !py-1 !px-2.5 text-xs ${hasKey ? '!border-emerald-400/40 !text-emerald-300' : '!border-amber-400/40 !text-amber-300'}">
+              <button onclick="openCloudSyncModal()" class="btn-secondary !py-1 !px-2 text-[11px] ${hasKey ? '!border-emerald-400/40 !text-emerald-300' : '!border-amber-400/40 !text-amber-300'}">
                 ${hasKey ? '🔑 API Key ✓' : '🔑 API Key'}
               </button>
             </div>
 
             <div class="grid grid-cols-3 gap-1.5">
-              <button onclick="triggerCoachPreset('weekly')" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">📊 Weekly Check-In</button>
-              <button onclick="openCoachAnalyzeDateModal()" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">📅 Analyze Date...</button>
-              <button onclick="triggerCoachPreset('recovery')" class="btn-secondary !py-1.5 !px-2 text-[11px] text-center">🔋 Recovery Check</button>
+              <button onclick="triggerCoachPreset('weekly')" class="btn-secondary !py-1.5 !px-1.5 text-[11px] text-center">📊 Weekly Check-In</button>
+              <button onclick="openCoachAnalyzeDateModal()" class="btn-secondary !py-1.5 !px-1.5 text-[11px] text-center">📅 Analyze Date...</button>
+              <button onclick="triggerCoachPreset('recovery')" class="btn-secondary !py-1.5 !px-1.5 text-[11px] text-center">🔋 Recovery Check</button>
             </div>
           </div>
 
           ${state.coachPendingSwap ? `
-            <div class="p-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2 shrink-0">
+            <div class="p-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between gap-2 shrink-0">
               <div class="text-xs">
                 <div class="font-extrabold text-emerald-300">⇄ Quick Apply Swap</div>
                 <div class="text-slate-200">${escapeHtml(state.coachPendingSwap.suggestedName)}</div>
@@ -4108,12 +4102,12 @@
             </div>
           ` : ''}
 
-          <div id="coachChatFeed" class="card flex-1 min-h-0 overflow-y-auto space-y-2.5">${msgsHtml}</div>
+          <div id="coachChatFeed" class="card !p-3 flex-1 min-h-0 overflow-y-auto space-y-2">${msgsHtml}</div>
 
           <div class="card !p-2 flex items-center gap-2 shrink-0">
-            <input id="coachPromptInput" type="text" class="input-dark text-xs" placeholder="Ask Coach Chad about sets, swaps, fatigue, or pacing..."
+            <input id="coachPromptInput" type="text" class="input-dark !py-1.5 text-xs" placeholder="Ask Coach Chad about sets, swaps, fatigue, or pacing..."
               onkeydown="if(event.key==='Enter') sendCoachMessage()" />
-            <button onclick="sendCoachMessage()" class="btn-primary shrink-0">Send</button>
+            <button onclick="sendCoachMessage()" class="btn-primary !py-1.5 !px-3.5 text-xs shrink-0">Send</button>
           </div>
         </div>
       `;
@@ -4140,7 +4134,6 @@
       let age = now.getFullYear() - 1994;
       if (now.getMonth() < 6 || (now.getMonth() === 6 && now.getDate() < 18)) age--;
 
-      // Check if user mentioned a specific ISO date (e.g., 2026-12-11) or default to todayIso
       const dateMatch = String(userPrompt || '').match(/\b(20\d{2}-\d{2}-\d{2})\b/);
       const focusDate = dateMatch ? dateMatch[1] : todayIso;
       const focusWorkouts = state.workoutHistory.filter(w => w.date === focusDate);
@@ -4221,7 +4214,7 @@ User Message: ${userPrompt}`;
         }
       }
 
-      state.coachMessages.pop(); // remove thinking placeholder
+      state.coachMessages.pop();
       if (!replyText) {
         replyText = 'Could not reach Gemini right now. Double-check your Gemini API key in Cloud Sync & API Setup.';
       }
@@ -4315,7 +4308,7 @@ User Message: ${userPrompt}`;
       const mainEl = document.getElementById('mainContent');
       if (mainEl) {
         const shouldLock = state.activeTab === 'coach' || state.activeTab === 'cardio';
-        mainEl.classList.toggle('locked-tab', shouldLock);
+        mainEl.className = shouldLock ? 'app-locked' : 'app-scroll';
         if (!shouldLock) mainEl.scrollTop = 0;
       }
       if (state.activeTab === 'workout') renderWorkoutTab();
