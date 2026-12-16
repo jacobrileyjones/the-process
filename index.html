@@ -647,6 +647,7 @@
       dayDrafts: {}, // key: `${week}_${dayNum}` -> { exercises: [...], notes: '', skipped: false }
       swapTargets: {}, // exerciseName -> { weight, reps }
       exerciseAliases: {}, // aliasName -> canonicalName
+      dismissedMergePairs: [], // ["liftA||liftB"] pairs user chose to keep separate
       workoutHistory: [],
       cardioHistory: [],
       weightHistory: [],
@@ -886,6 +887,7 @@
         state.cardioDraft.date = getTodayISO();
       }
       if (!Array.isArray(state.deletedIds)) state.deletedIds = [];
+      if (!Array.isArray(state.dismissedMergePairs)) state.dismissedMergePairs = [];
       if (state.prsSelectedLift === 'ALL') state.prsSelectedLift = '';
       if (state.prsSelectedCardio === 'ALL') state.prsSelectedCardio = '';
       migrateLegacySlashExercises();
@@ -1451,6 +1453,9 @@
         if (bestExtracted.dayDrafts) state.dayDrafts = { ...bestExtracted.dayDrafts, ...(state.dayDrafts || {}) };
         if (bestExtracted.swapTargets) state.swapTargets = { ...bestExtracted.swapTargets, ...(state.swapTargets || {}) };
         if (bestExtracted.exerciseAliases) state.exerciseAliases = { ...bestExtracted.exerciseAliases, ...(state.exerciseAliases || {}) };
+        if (Array.isArray(bestExtracted.dismissedMergePairs)) {
+          state.dismissedMergePairs = Array.from(new Set([...(state.dismissedMergePairs || []), ...bestExtracted.dismissedMergePairs]));
+        }
         state.cloudStatus = 'synced';
         state.lastCloudError = '';
         // Jump calendar to most recent logged month if current calendar month has no entries
@@ -3960,34 +3965,305 @@
       });
 
       const genericEquipmentAndMovement = new Set([
-        'dumbbell', 'barbell', 'cable', 'machine', 'seated', 'standing', 'incline', 'flat', 'decline',
+        'dumbbell', 'barbell', 'cable', 'machine', 'seated', 'standing', 'incline', 'flat', 'decline', 'overhead',
         'single', 'arm', 'one', 'two', 'rope', 'ez', 'bar', 'grip', 'neutral', 'wide', 'close',
-        'press', 'row', 'curl', 'raise', 'extension', 'fly', 'squat', 'deadlift', 'pulldown', 'carry', 'crunch', 'lunge'
+        'press', 'row', 'curl', 'raise', 'extension', 'fly', 'squat', 'deadlift', 'pulldown', 'carry', 'crunch', 'lunge', 'bench'
       ]);
+
+      function getPressAngleCategory(name) {
+        const low = String(name || '').toLowerCase();
+        if (low.includes('incline')) return 'incline';
+        if (low.includes('decline')) return 'decline';
+        if (low.includes('shoulder') || low.includes('overhead') || low.includes('arnold') || low.includes('ohp')) return 'overhead';
+        if (low.includes('flat') || (low.includes('bench') && !low.includes('incline') && !low.includes('decline'))) return 'flat';
+        return '';
+      }
+
+      function makePairKey(x, y) {
+        return [String(x || '').toLowerCase().trim(), String(y || '').toLowerCase().trim()].sort().join('||');
+      }
+
+      const dismissedSet = new Set(Array.isArray(state.dismissedMergePairs) ? state.dismissedMergePairs : []);
 
       function arePrecisionMatch(a, b) {
         if (a === b) return false;
+        if (dismissedSet.has(makePairKey(a, b))) return false;
+
+        // Strictly prevent merging different pressing/bench angles (Flat vs Incline vs Decline vs Overhead)
+        const angleA = getPressAngleCategory(a);
+        const angleB = getPressAngleCategory(b);
+        if (angleA && angleB && angleA !== angleB) return false;
+
         const lowA = a.toLowerCase();
         const lowB = b.toLowerCase();
         // 1. Direct substring match (e.g., "Lat Pulldown" <-> "Wide-Grip Lat Pulldown")
         if (lowA.includes(lowB) || lowB.includes(lowA)) return true;
 
-        // 2. Both belong to the exact same slot's primary + swap family AND share a core movement word
+        // 2. Shared anatomical/pattern keyword alongside at least 2 overlapping tokens
         const tokA = tokenizeExercise(a);
         const tokB = tokenizeExercise(b);
         const sharedAll = tokA.filter(t => tokB.includes(t));
         const sharedSpecific = sharedAll.filter(t => !genericEquipmentAndMovement.has(t));
 
-        // 3. Share at least one specific anatomical/pattern keyword (e.g., "lat", "bench", "bicep", "tricep", "calf", "hamstring", "leg", "shoulder", "pec", "arnold", "hammer", "romanian", "rdl", "bulgarian", "split", "face", "pull")
         if (sharedSpecific.length >= 1 && sharedAll.length >= 2) return true;
         if (sharedSpecific.length >= 2) return true;
 
-        // 4. Built-in slot swap sibling with at least 1 shared movement word
+        // 3. Built-in slot swap sibling with at least 1 shared movement word & compatible angle
         const inSameSlot = builtInSwapPairs.some(grp => grp.includes(a) && grp.includes(b));
         if (inSameSlot && sharedAll.length >= 1) return true;
 
         return false;
       }
+
+      const heuristicSuggestions = [];
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          if (arePrecisionMatch(a, b)) {
+            const primary = counts[a] >= counts[b] ? a : b;
+            const alias = primary === a ? b : a;
+            heuristicSuggestions.push({
+              alias,
+              primary,
+              reason: 'Same movement pattern & equipment family',
+              aliasCount: counts[alias] || 0,
+              primaryCount: counts[primary] || 0,
+              aliasBest: formatBest(alias),
+              primaryBest: formatBest(primary)
+            });
+          }
+        }
+      }
+
+      const aiCached = Array.isArray(window.__aiMergeSuggestions)
+        ? window.__aiMergeSuggestions.filter(item =>
+            counts[item.alias] &&
+            counts[item.primary] &&
+            item.alias !== item.primary &&
+            !dismissedSet.has(makePairKey(item.alias, item.primary))
+          )
+        : null;
+
+      const suggestions = aiCached !== null ? aiCached : heuristicSuggestions;
+      window.__mergeSuggestions = suggestions;
+      const hasGemini = Boolean(state.cloudConfig?.geminiKey);
+
+      const suggestionsHtml = `
+        <div class="mb-3">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">
+              ${aiCached !== null ? `🧠 Coach Chad AI Audit (${suggestions.length})` : `✨ Smart Duplicate Check (${suggestions.length})`}
+            </span>
+            <button id="aiMergeAuditBtn" onclick="runCoachExerciseMergeAudit()" class="btn-secondary !py-1 !px-2.5 text-[10px] !border-sky-400/40 !text-sky-300 shrink-0">
+              ${hasGemini ? '🧠 Scan with Coach Chad AI' : '🔑 Add Gemini Key for AI Scan'}
+            </button>
+          </div>
+          ${suggestions.length > 0 ? `
+            <div class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+              ${suggestions.map((s, idx) => `
+                <div id="sugRow_${idx}" class="sub-card !py-2 !px-2.5 space-y-1.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0 text-xs flex-1">
+                      <div class="text-slate-300 leading-snug break-words">
+                        <b id="sugAliasLabel_${idx}" class="text-white">${escapeHtml(s.alias)}</b>
+                        <span id="sugAliasMeta_${idx}" class="text-[10px] text-slate-400">(${s.aliasCount}x • ${escapeHtml(s.aliasBest)})</span>
+                      </div>
+                      <div class="text-emerald-400 leading-snug break-words mt-0.5">
+                        → into <b id="sugPrimaryLabel_${idx}">${escapeHtml(s.primary)}</b>
+                        <span id="sugPrimaryMeta_${idx}" class="text-[10px] text-emerald-300/80">(${s.primaryCount}x • ${escapeHtml(s.primaryBest)})</span>
+                      </div>
+                      ${s.reason ? `<div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(s.reason)}</div>` : ''}
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button onclick="flipMergeSuggestion(${idx})" title="Flip merge direction" class="btn-secondary !py-1 !px-2 text-[11px]">⇄</button>
+                      <button onclick="executeMergeSuggestion(${idx})" class="btn-primary !py-1 !px-2.5 text-[11px]">Merge</button>
+                      <button onclick="dismissMergeSuggestion(${idx})" title="Keep separate (never suggest again)" class="btn-secondary !py-1 !px-2 text-[11px] !text-slate-400">✕</button>
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="sub-card text-xs text-slate-400">
+              ${aiCached !== null
+                ? 'Coach Chad confirmed all remaining exercises are distinct movements — no false merges needed!'
+                : 'No obvious naming duplicates found — tap "Scan with Coach Chad AI" above or group manually below.'}
+            </div>
+          `}
+        </div>
+      `;
+
+      const primaryOpts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts[n]}x • ${escapeHtml(formatBest(n))})</option>`).join('');
+
+      const activeAliases = Object.entries(state.exerciseAliases || {}).sort((a, b) => a[0].localeCompare(b[0]));
+      const activeAliasesHtml = activeAliases.length > 0
+        ? `
+          <div class="pt-3 mt-3 border-t border-slate-800 space-y-1.5">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">🛡️ Active Combined Rules (${activeAliases.length} • 100% Reversible)</div>
+            <div class="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+              ${activeAliases.map(([aliasName, targetName]) => `
+                <div class="sub-card !py-2 !px-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0 flex-1 leading-snug break-words">
+                    <div class="text-slate-200 font-semibold">${escapeHtml(aliasName)}</div>
+                    <div class="text-emerald-400 font-extrabold mt-0.5">→ ${escapeHtml(targetName)}</div>
+                  </div>
+                  <button onclick="unmergeExerciseAlias('${escapeHtml(aliasName).replace(/'/g, "\\'")}')" class="btn-secondary !py-1 !px-2.5 text-[10px] !border-amber-400/40 !text-amber-300 shrink-0">Unmerge</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+      openModal(`
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-base font-extrabold text-white">🔗 Combine Like Exercises</h3>
+          <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
+        </div>
+        <p class="text-xs text-slate-300 mb-3">Non-destructive alias rules unify PRs, sparklines &amp; next-session weights while keeping every historical log 100% intact and reversible.</p>
+
+        ${suggestionsHtml}
+
+        <div class="space-y-2 text-xs pt-2 border-t border-slate-800">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Manual Group Combine</div>
+          <div>
+            <label class="block text-slate-400 font-bold mb-1">1. Keep This Primary Exercise Name</label>
+            <select id="batchPrimaryTargetSelect" class="input-dark font-bold" onchange="renderBatchMergeChecklist()">${primaryOpts}</select>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-slate-400 font-bold">2. Check Variations to Combine Into It</label>
+              <input id="batchMergeFilterInput" type="text" class="input-dark !py-1 !px-2 text-[11px] !w-36" placeholder="Filter lifts..." oninput="renderBatchMergeChecklist()" />
+            </div>
+            <div id="batchMergeChecklistBox" class="space-y-1 max-h-40 overflow-y-auto pr-0.5"></div>
+          </div>
+          <button onclick="applyBatchExerciseMerge()" class="btn-primary w-full mt-1">Combine Checked Variations</button>
+        </div>
+
+        ${activeAliasesHtml}
+      `);
+
+      window.__mergeExerciseMeta = { list, counts, bestSets };
+      renderBatchMergeChecklist();
+    }
+
+    function dismissMergeSuggestion(idx) {
+      const item = (window.__mergeSuggestions || [])[idx];
+      if (!item) return;
+      if (!Array.isArray(state.dismissedMergePairs)) state.dismissedMergePairs = [];
+      const key = [item.alias.toLowerCase().trim(), item.primary.toLowerCase().trim()].sort().join('||');
+      if (!state.dismissedMergePairs.includes(key)) {
+        state.dismissedMergePairs.push(key);
+      }
+      if (Array.isArray(window.__aiMergeSuggestions)) {
+        window.__aiMergeSuggestions = window.__aiMergeSuggestions.filter((_, i) => i !== idx);
+      }
+      saveStateLocally();
+      openReviewCombineModal();
+      showToast('Kept separate — won’t suggest this pair again.');
+      pushStateToCloud(true);
+    }
+
+    async function runCoachExerciseMergeAudit() {
+      const apiKey = state.cloudConfig?.geminiKey;
+      if (!apiKey) {
+        openCloudSyncModal();
+        showToast('Add your Gemini API Key to use Coach Chad AI Audit.');
+        return;
+      }
+      const meta = window.__mergeExerciseMeta;
+      if (!meta || !Array.isArray(meta.list) || meta.list.length < 2) {
+        showToast('Log at least 2 exercises first.');
+        return;
+      }
+
+      const btn = document.getElementById('aiMergeAuditBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '🧠 Scanning...';
+      }
+
+      const catalogLines = meta.list.map(name => {
+        const cnt = meta.counts[name] || 0;
+        const b = meta.bestSets[name];
+        const bestStr = b && b.wt > 0 ? `${b.wt}x${b.rp}` : 'BW';
+        return `- "${name}" (${cnt} sessions, best: ${bestStr})`;
+      }).join('\n');
+
+      const prompt = `You are a strength-training data hygiene specialist auditing an athlete's logged exercise list to find ONLY genuine naming or equipment duplicates that should share the same PR & auto-fill history.
+
+STRICT RULES:
+1. NEVER combine exercises with different bench/press angles (e.g., Flat Bench Press != Incline Bench Press != Decline Bench Press != Shoulder/Overhead Press).
+2. NEVER combine exercises with dramatically different load curves or movement patterns (e.g., Leg Press != Bench Press, Barbell Squat != Leg Extension, Cable Fly != Bench Press).
+3. ONLY suggest merging true naming variations or near-identical equipment equivalents (e.g., "Incline Dumbbell Press" + "30° Incline Dumbbell Press", or "Cable Rope Face Pull" + "Cable Face Pulls").
+4. Use the EXACT exercise names from the list below. Pick the cleaner/more frequently logged name as "primary" and the duplicate as "alias".
+
+Logged Exercises:
+${catalogLines}
+
+Return ONLY valid JSON matching this schema (no markdown fences):
+[{"alias":"exact name from list","primary":"exact name from list","reason":"short 6-10 word explanation"}]`;
+
+      const models = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite'];
+      let rawText = '';
+      for (const model of models) {
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseMimeType: 'application/json' }
+            })
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (rawText) break;
+        } catch (_) {}
+      }
+
+      try {
+        const cleaned = rawText.replace(/```json|```/gi, '').trim();
+        const parsed = JSON.parse(cleaned);
+        if (Array.isArray(parsed)) {
+          const dismissedSet = new Set(Array.isArray(state.dismissedMergePairs) ? state.dismissedMergePairs : []);
+          const formatBest = name => {
+            const b = meta.bestSets[name];
+            return b && b.wt > 0 ? `${b.wt}×${b.rp}` : 'BW';
+          };
+          window.__aiMergeSuggestions = parsed
+            .filter(item =>
+              item &&
+              typeof item.alias === 'string' &&
+              typeof item.primary === 'string' &&
+              meta.counts[item.alias] &&
+              meta.counts[item.primary] &&
+              item.alias !== item.primary &&
+              !dismissedSet.has([item.alias.toLowerCase().trim(), item.primary.toLowerCase().trim()].sort().join('||'))
+            )
+            .map(item => ({
+              alias: item.alias,
+              primary: item.primary,
+              reason: String(item.reason || 'Coach Chad AI verified duplicate'),
+              aliasCount: meta.counts[item.alias] || 0,
+              primaryCount: meta.counts[item.primary] || 0,
+              aliasBest: formatBest(item.alias),
+              primaryBest: formatBest(item.primary)
+            }));
+          openReviewCombineModal();
+          showToast(`Coach Chad AI found ${window.__aiMergeSuggestions.length} clean match${window.__aiMergeSuggestions.length === 1 ? '' : 'es'}!`);
+          return;
+        }
+      } catch (_) {}
+
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🧠 Scan with Coach Chad AI';
+      }
+      showToast('Could not complete AI scan right now — check Gemini API key.');
+    }
 
       const suggestions = [];
       for (let i = 0; i < list.length; i++) {
