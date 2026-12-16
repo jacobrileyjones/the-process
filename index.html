@@ -3927,80 +3927,280 @@
 
     function openReviewCombineModal() {
       const counts = {};
+      const bestSets = {};
       state.workoutHistory.forEach(w => {
         (w.exercises || []).forEach(ex => {
           const canon = getCanonicalExerciseName(ex.name);
           counts[canon] = (counts[canon] || 0) + 1;
+          (ex.sets || []).forEach(s => {
+            if (s.warmup) return;
+            const wt = Number(s.weight) || 0;
+            const rp = Number(s.reps) || 0;
+            const cur = bestSets[canon];
+            if (!cur || wt > cur.wt || (wt === cur.wt && rp > cur.rp)) {
+              bestSets[canon] = { wt, rp };
+            }
+          });
         });
       });
-      const list = Object.keys(counts).sort((a, b) => a.localeCompare(b));
 
-      // Auto-detect all similar / related exercise pairs available to combine
+      const list = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+      const formatBest = name => {
+        const b = bestSets[name];
+        return b && b.wt > 0 ? `${b.wt}×${b.rp}` : 'BW';
+      };
+
+      // Build built-in swap & movement-pattern lookup for precision suggestions (no false positives)
+      const builtInSwapPairs = [];
+      DEFAULT_SPLIT.forEach(day => {
+        day.exercises.forEach(ex => {
+          const group = [ex.name, ...(ex.swaps || [])].map(n => getCanonicalExerciseName(n));
+          builtInSwapPairs.push(group);
+        });
+      });
+
+      const genericEquipmentAndMovement = new Set([
+        'dumbbell', 'barbell', 'cable', 'machine', 'seated', 'standing', 'incline', 'flat', 'decline',
+        'single', 'arm', 'one', 'two', 'rope', 'ez', 'bar', 'grip', 'neutral', 'wide', 'close',
+        'press', 'row', 'curl', 'raise', 'extension', 'fly', 'squat', 'deadlift', 'pulldown', 'carry', 'crunch', 'lunge'
+      ]);
+
+      function arePrecisionMatch(a, b) {
+        if (a === b) return false;
+        const lowA = a.toLowerCase();
+        const lowB = b.toLowerCase();
+        // 1. Direct substring match (e.g., "Lat Pulldown" <-> "Wide-Grip Lat Pulldown")
+        if (lowA.includes(lowB) || lowB.includes(lowA)) return true;
+
+        // 2. Both belong to the exact same slot's primary + swap family AND share a core movement word
+        const tokA = tokenizeExercise(a);
+        const tokB = tokenizeExercise(b);
+        const sharedAll = tokA.filter(t => tokB.includes(t));
+        const sharedSpecific = sharedAll.filter(t => !genericEquipmentAndMovement.has(t));
+
+        // 3. Share at least one specific anatomical/pattern keyword (e.g., "lat", "bench", "bicep", "tricep", "calf", "hamstring", "leg", "shoulder", "pec", "arnold", "hammer", "romanian", "rdl", "bulgarian", "split", "face", "pull")
+        if (sharedSpecific.length >= 1 && sharedAll.length >= 2) return true;
+        if (sharedSpecific.length >= 2) return true;
+
+        // 4. Built-in slot swap sibling with at least 1 shared movement word
+        const inSameSlot = builtInSwapPairs.some(grp => grp.includes(a) && grp.includes(b));
+        if (inSameSlot && sharedAll.length >= 1) return true;
+
+        return false;
+      }
+
       const suggestions = [];
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
           const a = list[i];
           const b = list[j];
-          const tokA = tokenizeExercise(a);
-          const tokB = tokenizeExercise(b);
-          const shared = tokA.filter(t => tokB.includes(t));
-          const isRelated =
-            areExercisesSimilar(a, b) ||
-            shared.length >= 2 ||
-            (shared.length === 1 && !['dumbbell', 'barbell', 'cable', 'machine', 'seated', 'standing', 'incline'].includes(shared[0]));
-          if (isRelated) {
+          if (arePrecisionMatch(a, b)) {
             const primary = counts[a] >= counts[b] ? a : b;
             const alias = primary === a ? b : a;
-            suggestions.push({ alias, primary, aliasCount: counts[alias] || 0, primaryCount: counts[primary] || 0 });
+            suggestions.push({
+              alias,
+              primary,
+              aliasCount: counts[alias] || 0,
+              primaryCount: counts[primary] || 0,
+              aliasBest: formatBest(alias),
+              primaryBest: formatBest(primary)
+            });
           }
         }
       }
 
+      window.__mergeSuggestions = suggestions;
+
       const suggestionsHtml = suggestions.length > 0
         ? `
           <div class="mb-3">
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 mb-1.5">✨ Suggested Similar Exercises (${suggestions.length})</div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">✨ Precision Match Suggestions (${suggestions.length})</span>
+              <span class="text-[10px] text-slate-400">Tap ⇄ to flip target</span>
+            </div>
             <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-              ${suggestions.map(s => `
-                <div class="sub-card !py-2 !px-2.5 flex items-center justify-between gap-2">
-                  <div class="min-w-0 text-xs">
-                    <div class="text-slate-300 truncate">Merge <b class="text-white">${escapeHtml(s.alias)}</b> (${s.aliasCount})</div>
-                    <div class="text-emerald-400 truncate">→ into <b>${escapeHtml(s.primary)}</b> (${s.primaryCount})</div>
+              ${suggestions.map((s, idx) => `
+                <div id="sugRow_${idx}" class="sub-card !py-2 !px-2.5 flex items-center justify-between gap-2">
+                  <div class="min-w-0 text-xs flex-1">
+                    <div class="text-slate-300 truncate">
+                      <b id="sugAliasLabel_${idx}" class="text-white">${escapeHtml(s.alias)}</b>
+                      <span id="sugAliasMeta_${idx}" class="text-[10px] text-slate-400">(${s.aliasCount}x • ${escapeHtml(s.aliasBest)})</span>
+                    </div>
+                    <div class="text-emerald-400 truncate mt-0.5">
+                      → into <b id="sugPrimaryLabel_${idx}">${escapeHtml(s.primary)}</b>
+                      <span id="sugPrimaryMeta_${idx}" class="text-[10px] text-emerald-300/80">(${s.primaryCount}x • ${escapeHtml(s.primaryBest)})</span>
+                    </div>
                   </div>
-                  <button onclick="quickMergeExercises('${escapeHtml(s.alias).replace(/'/g, "\\'")}', '${escapeHtml(s.primary).replace(/'/g, "\\'")}')" class="btn-primary !py-1 !px-2.5 text-[11px] shrink-0">Merge</button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="flipMergeSuggestion(${idx})" title="Flip merge direction" class="btn-secondary !py-1 !px-2 text-[11px]">⇄</button>
+                    <button onclick="executeMergeSuggestion(${idx})" class="btn-primary !py-1 !px-2.5 text-[11px]">Merge</button>
+                  </div>
                 </div>
               `).join('')}
             </div>
           </div>
         `
-        : `<div class="sub-card text-xs text-slate-400 mb-3">No duplicate/similar exercise names detected automatically — you can still combine any two lifts manually below.</div>`;
+        : `<div class="sub-card text-xs text-slate-400 mb-3">No close duplicate variations detected automatically — use Batch Multi-Select below to group any variations manually.</div>`;
 
-      const opts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts[n]})</option>`).join('');
+      const primaryOpts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts[n]}x • ${escapeHtml(formatBest(n))})</option>`).join('');
+
+      const activeAliases = Object.entries(state.exerciseAliases || {}).sort((a, b) => a[0].localeCompare(b[0]));
+      const activeAliasesHtml = activeAliases.length > 0
+        ? `
+          <div class="pt-3 mt-3 border-t border-slate-800 space-y-1.5">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">🛡️ Active Combined Rules (${activeAliases.length} • 100% Reversible)</div>
+            <div class="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+              ${activeAliases.map(([aliasName, targetName]) => `
+                <div class="sub-card !py-1.5 !px-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div class="min-w-0 truncate">
+                    <span class="text-slate-300">${escapeHtml(aliasName)}</span>
+                    <span class="text-emerald-400 font-bold"> → ${escapeHtml(targetName)}</span>
+                  </div>
+                  <button onclick="unmergeExerciseAlias('${escapeHtml(aliasName).replace(/'/g, "\\'")}')" class="btn-secondary !py-0.5 !px-2 text-[10px] !border-amber-400/40 !text-amber-300 shrink-0">Unmerge</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+
       openModal(`
         <div class="flex items-center justify-between mb-2">
-          <h3 class="text-base font-extrabold text-white">🔗 Review &amp; Combine Exercises</h3>
+          <h3 class="text-base font-extrabold text-white">🔗 Combine Like Exercises</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <p class="text-xs text-slate-300 mb-3">Merge exercise variations so their PRs, sparklines, and next-session auto-fill weights stay unified.</p>
+        <p class="text-xs text-slate-300 mb-3">Non-destructive alias rules unify PRs, sparklines &amp; next-session weights while keeping every historical log 100% intact and reversible.</p>
+
         ${suggestionsHtml}
+
         <div class="space-y-2 text-xs pt-2 border-t border-slate-800">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Manual Combine</div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Batch Multi-Select Combine</div>
           <div>
-            <label class="block text-slate-400 font-bold mb-1">Alias / Variation Name</label>
-            <select id="mergeAliasSelect" class="input-dark">${opts}</select>
+            <label class="block text-slate-400 font-bold mb-1">1. Keep This Primary Exercise Name</label>
+            <select id="batchPrimaryTargetSelect" class="input-dark font-bold" onchange="renderBatchMergeChecklist()">${primaryOpts}</select>
           </div>
           <div>
-            <label class="block text-slate-400 font-bold mb-1">Combine Into Primary Exercise</label>
-            <select id="mergeTargetSelect" class="input-dark">${opts}</select>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-slate-400 font-bold">2. Check Variations to Combine Into It</label>
+              <input id="batchMergeFilterInput" type="text" class="input-dark !py-1 !px-2 text-[11px] !w-36" placeholder="Filter lifts..." oninput="renderBatchMergeChecklist()" />
+            </div>
+            <div id="batchMergeChecklistBox" class="space-y-1 max-h-40 overflow-y-auto pr-0.5"></div>
           </div>
+          <button onclick="applyBatchExerciseMerge()" class="btn-primary w-full mt-1">Combine Checked Variations</button>
         </div>
-        <button onclick="applyExerciseMerge()" class="btn-primary w-full mt-3">Combine Selected Exercises</button>
+
+        ${activeAliasesHtml}
       `);
+
+      window.__mergeExerciseMeta = { list, counts, bestSets };
+      renderBatchMergeChecklist();
+    }
+
+    function flipMergeSuggestion(idx) {
+      const list = window.__mergeSuggestions || [];
+      const item = list[idx];
+      if (!item) return;
+      const prevAlias = item.alias;
+      const prevAliasCount = item.aliasCount;
+      const prevAliasBest = item.aliasBest;
+      item.alias = item.primary;
+      item.aliasCount = item.primaryCount;
+      item.aliasBest = item.primaryBest;
+      item.primary = prevAlias;
+      item.primaryCount = prevAliasCount;
+      item.primaryBest = prevAliasBest;
+
+      const aLbl = document.getElementById(`sugAliasLabel_${idx}`);
+      const aMeta = document.getElementById(`sugAliasMeta_${idx}`);
+      const pLbl = document.getElementById(`sugPrimaryLabel_${idx}`);
+      const pMeta = document.getElementById(`sugPrimaryMeta_${idx}`);
+      if (aLbl) aLbl.textContent = item.alias;
+      if (aMeta) aMeta.textContent = `(${item.aliasCount}x • ${item.aliasBest})`;
+      if (pLbl) pLbl.textContent = item.primary;
+      if (pMeta) pMeta.textContent = `(${item.primaryCount}x • ${item.primaryBest})`;
+    }
+
+    function executeMergeSuggestion(idx) {
+      const item = (window.__mergeSuggestions || [])[idx];
+      if (!item) return;
+      quickMergeExercises(item.alias, item.primary);
+    }
+
+    function renderBatchMergeChecklist() {
+      const box = document.getElementById('batchMergeChecklistBox');
+      const targetSel = document.getElementById('batchPrimaryTargetSelect');
+      const filterEl = document.getElementById('batchMergeFilterInput');
+      const meta = window.__mergeExerciseMeta;
+      if (!box || !targetSel || !meta) return;
+
+      const primary = targetSel.value;
+      const q = (filterEl?.value || '').trim().toLowerCase();
+      const candidates = meta.list.filter(n => n !== primary && (!q || n.toLowerCase().includes(q)));
+
+      if (candidates.length === 0) {
+        box.innerHTML = `<div class="sub-card text-[11px] text-slate-400">No matching exercises to select.</div>`;
+        return;
+      }
+
+      box.innerHTML = candidates.map(name => {
+        const cnt = meta.counts[name] || 0;
+        const b = meta.bestSets[name];
+        const bestStr = b && b.wt > 0 ? `${b.wt}×${b.rp}` : 'BW';
+        return `
+          <label class="sub-card !py-1.5 !px-2.5 flex items-center justify-between gap-2 cursor-pointer">
+            <div class="flex items-center gap-2 min-w-0">
+              <input type="checkbox" class="batch-merge-cb accent-emerald-500 w-4 h-4 shrink-0" value="${escapeHtml(name)}" />
+              <span class="text-xs font-bold text-white truncate">${escapeHtml(name)}</span>
+            </div>
+            <span class="text-[10px] text-slate-400 shrink-0">${cnt}x • ${escapeHtml(bestStr)}</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function applyBatchExerciseMerge() {
+      const target = document.getElementById('batchPrimaryTargetSelect')?.value;
+      const checked = Array.from(document.querySelectorAll('.batch-merge-cb:checked')).map(cb => cb.value);
+      if (!target || checked.length === 0) {
+        showToast('Check at least 1 variation to combine.');
+        return;
+      }
+      checked.forEach(alias => {
+        if (alias && alias !== target) {
+          state.exerciseAliases[alias] = target;
+          // Repoint any existing transitive aliases that pointed to this alias so chains stay flat
+          Object.keys(state.exerciseAliases).forEach(k => {
+            if (state.exerciseAliases[k] === alias) {
+              state.exerciseAliases[k] = target;
+            }
+          });
+        }
+      });
+      saveStateLocally();
+      renderProgressTab();
+      openReviewCombineModal();
+      showToast(`Combined ${checked.length} variation${checked.length === 1 ? '' : 's'} into "${target}"`);
+      pushStateToCloud(true);
+    }
+
+    function unmergeExerciseAlias(aliasName) {
+      if (!aliasName || !state.exerciseAliases) return;
+      delete state.exerciseAliases[aliasName];
+      saveStateLocally();
+      renderProgressTab();
+      openReviewCombineModal();
+      showToast(`Unmerged "${aliasName}" — original history restored!`);
+      pushStateToCloud(true);
     }
 
     function quickMergeExercises(alias, target) {
       if (!alias || !target || alias === target) return;
       state.exerciseAliases[alias] = target;
+      Object.keys(state.exerciseAliases).forEach(k => {
+        if (state.exerciseAliases[k] === alias) {
+          state.exerciseAliases[k] = target;
+        }
+      });
       saveStateLocally();
       renderProgressTab();
       openReviewCombineModal();
