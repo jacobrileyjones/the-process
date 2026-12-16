@@ -292,6 +292,53 @@
   <div id="modalRoot"></div>
   <div id="toastRoot"></div>
 
+  <!-- Standalone Unbreakable PWA Failsafe Script (Runs independently of main app script) -->
+  <script>
+    window.__theProcessAppBooted = false;
+    window.__theProcessForceReload = function () {
+      try {
+        var u = new URL(window.location.href);
+        u.searchParams.set('v', String(Date.now()));
+        window.location.replace(u.toString());
+      } catch (e) {
+        window.location.reload();
+      }
+    };
+    window.openCloudSyncModal = window.openCloudSyncModal || function () {
+      var root = document.getElementById('modalRoot');
+      if (!root) {
+        window.__theProcessForceReload();
+        return;
+      }
+      root.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)this.remove()">' +
+        '<div class="modal-sheet">' +
+        '<div class="flex items-center justify-between mb-2">' +
+        '<h3 class="text-base font-extrabold text-white">🔄 PWA Recovery &amp; Reload</h3>' +
+        '<button class="btn-secondary !px-2.5 !py-1" onclick="document.getElementById(\'modalRoot\').innerHTML=\'\'">✕</button>' +
+        '</div>' +
+        '<p class="text-xs text-slate-300 mb-3">Your local data in storage is safe. Tap below to fetch the latest app build and reconnect Cloud Sync.</p>' +
+        '<button class="btn-primary w-full" onclick="window.__theProcessForceReload()">🔄 Reload App Now</button>' +
+        '</div></div>';
+    };
+    window.switchTab = window.switchTab || function () {
+      window.openCloudSyncModal();
+    };
+    setTimeout(function () {
+      if (!window.__theProcessAppBooted) {
+        var mainEl = document.getElementById('mainContent');
+        if (mainEl && !mainEl.innerHTML.trim()) {
+          mainEl.innerHTML =
+            '<div class="card space-y-3 text-center mt-4">' +
+            '<div class="text-sm font-black text-white">🔄 Update Ready to Load</div>' +
+            '<p class="text-xs text-slate-300">Tap below to refresh THE PROCESS Home Screen app with the latest build. None of your logged workouts or cardio are lost.</p>' +
+            '<button class="btn-primary w-full" onclick="window.__theProcessForceReload()">Reload App Now</button>' +
+            '</div>';
+        }
+      }
+    }, 1500);
+  </script>
+
   <script>
     // =========================================================================
     // 1. DEFAULT 5-DAY FULL-BODY SPLIT (3 UPPER / 2 LOWER + 4-WEEK WAVE)
@@ -4265,113 +4312,6 @@ Return ONLY valid JSON matching this schema (no markdown fences):
       showToast('Could not complete AI scan right now — check Gemini API key.');
     }
 
-      const suggestions = [];
-      for (let i = 0; i < list.length; i++) {
-        for (let j = i + 1; j < list.length; j++) {
-          const a = list[i];
-          const b = list[j];
-          if (arePrecisionMatch(a, b)) {
-            const primary = counts[a] >= counts[b] ? a : b;
-            const alias = primary === a ? b : a;
-            suggestions.push({
-              alias,
-              primary,
-              aliasCount: counts[alias] || 0,
-              primaryCount: counts[primary] || 0,
-              aliasBest: formatBest(alias),
-              primaryBest: formatBest(primary)
-            });
-          }
-        }
-      }
-
-      window.__mergeSuggestions = suggestions;
-
-      const suggestionsHtml = suggestions.length > 0
-        ? `
-          <div class="mb-3">
-            <div class="flex items-center justify-between mb-1.5">
-              <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">✨ Precision Match Suggestions (${suggestions.length})</span>
-              <span class="text-[10px] text-slate-400">Tap ⇄ to flip target</span>
-            </div>
-            <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
-              ${suggestions.map((s, idx) => `
-                <div id="sugRow_${idx}" class="sub-card !py-2 !px-2.5 flex items-center justify-between gap-2">
-                  <div class="min-w-0 text-xs flex-1">
-                    <div class="text-slate-300 truncate">
-                      <b id="sugAliasLabel_${idx}" class="text-white">${escapeHtml(s.alias)}</b>
-                      <span id="sugAliasMeta_${idx}" class="text-[10px] text-slate-400">(${s.aliasCount}x • ${escapeHtml(s.aliasBest)})</span>
-                    </div>
-                    <div class="text-emerald-400 truncate mt-0.5">
-                      → into <b id="sugPrimaryLabel_${idx}">${escapeHtml(s.primary)}</b>
-                      <span id="sugPrimaryMeta_${idx}" class="text-[10px] text-emerald-300/80">(${s.primaryCount}x • ${escapeHtml(s.primaryBest)})</span>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button onclick="flipMergeSuggestion(${idx})" title="Flip merge direction" class="btn-secondary !py-1 !px-2 text-[11px]">⇄</button>
-                    <button onclick="executeMergeSuggestion(${idx})" class="btn-primary !py-1 !px-2.5 text-[11px]">Merge</button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        `
-        : `<div class="sub-card text-xs text-slate-400 mb-3">No close duplicate variations detected automatically — use Batch Multi-Select below to group any variations manually.</div>`;
-
-      const primaryOpts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts[n]}x • ${escapeHtml(formatBest(n))})</option>`).join('');
-
-      const activeAliases = Object.entries(state.exerciseAliases || {}).sort((a, b) => a[0].localeCompare(b[0]));
-      const activeAliasesHtml = activeAliases.length > 0
-        ? `
-          <div class="pt-3 mt-3 border-t border-slate-800 space-y-1.5">
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-400">🛡️ Active Combined Rules (${activeAliases.length} • 100% Reversible)</div>
-            <div class="space-y-1 max-h-36 overflow-y-auto pr-0.5">
-              ${activeAliases.map(([aliasName, targetName]) => `
-                <div class="sub-card !py-1.5 !px-2.5 flex items-center justify-between gap-2 text-xs">
-                  <div class="min-w-0 truncate">
-                    <span class="text-slate-300">${escapeHtml(aliasName)}</span>
-                    <span class="text-emerald-400 font-bold"> → ${escapeHtml(targetName)}</span>
-                  </div>
-                  <button onclick="unmergeExerciseAlias('${escapeHtml(aliasName).replace(/'/g, "\\'")}')" class="btn-secondary !py-0.5 !px-2 text-[10px] !border-amber-400/40 !text-amber-300 shrink-0">Unmerge</button>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-      openModal(`
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="text-base font-extrabold text-white">🔗 Combine Like Exercises</h3>
-          <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
-        </div>
-        <p class="text-xs text-slate-300 mb-3">Non-destructive alias rules unify PRs, sparklines &amp; next-session weights while keeping every historical log 100% intact and reversible.</p>
-
-        ${suggestionsHtml}
-
-        <div class="space-y-2 text-xs pt-2 border-t border-slate-800">
-          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Batch Multi-Select Combine</div>
-          <div>
-            <label class="block text-slate-400 font-bold mb-1">1. Keep This Primary Exercise Name</label>
-            <select id="batchPrimaryTargetSelect" class="input-dark font-bold" onchange="renderBatchMergeChecklist()">${primaryOpts}</select>
-          </div>
-          <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="block text-slate-400 font-bold">2. Check Variations to Combine Into It</label>
-              <input id="batchMergeFilterInput" type="text" class="input-dark !py-1 !px-2 text-[11px] !w-36" placeholder="Filter lifts..." oninput="renderBatchMergeChecklist()" />
-            </div>
-            <div id="batchMergeChecklistBox" class="space-y-1 max-h-40 overflow-y-auto pr-0.5"></div>
-          </div>
-          <button onclick="applyBatchExerciseMerge()" class="btn-primary w-full mt-1">Combine Checked Variations</button>
-        </div>
-
-        ${activeAliasesHtml}
-      `);
-
-      window.__mergeExerciseMeta = { list, counts, bestSets };
-      renderBatchMergeChecklist();
-    }
-
     function flipMergeSuggestion(idx) {
       const list = window.__mergeSuggestions || [];
       const item = list[idx];
@@ -5293,6 +5233,7 @@ User Message: ${userPrompt}`;
     }
 
     async function initApp() {
+      window.__theProcessAppBooted = true;
       loadStateFromStorage();
       syncWorkoutCycleProgression(true);
       updateCloudPillUI();
