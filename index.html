@@ -363,23 +363,23 @@
         exercises: [
           {
             id: 'd2_pullup',
-            name: 'Weighted Pull-Ups / Lat Pulldown',
+            name: 'Lat Pulldown',
             muscle: 'Lats / Upper Back',
             cue: 'Depress shoulders first, drive elbows down toward hips, chest proud to bar.',
             sets: 4,
             defaultWeight: 175,
             defaultReps: 8,
-            swaps: ['Neutral-Grip Lat Pulldown', 'Assisted Pull-Ups', 'Single-Arm Cable Pulldown', 'Chin-Ups']
+            swaps: ['Weighted Pull-Ups', 'Neutral-Grip Lat Pulldown', 'Assisted Pull-Ups', 'Single-Arm Cable Pulldown', 'Chin-Ups']
           },
           {
             id: 'd2_row',
-            name: 'Chest-Supported T-Bar / Machine Row',
+            name: 'Chest-Supported T-Bar Row',
             muscle: 'Mid-Back / Rhomboids',
             cue: 'Keep sternum glued to pad, squeeze shoulder blades together at top without shrugging.',
             sets: 4,
             defaultWeight: 135,
             defaultReps: 10,
-            swaps: ['Barbell Bent-Over Row', 'Single-Arm Dumbbell Row', 'Seated Cable Row', 'Seal Row']
+            swaps: ['Machine Row', 'Barbell Bent-Over Row', 'Single-Arm Dumbbell Row', 'Seated Cable Row', 'Seal Row']
           },
           {
             id: 'd2_rdl',
@@ -461,13 +461,13 @@
           },
           {
             id: 'd3_core',
-            name: 'Hanging Knee / Leg Raise',
+            name: 'Hanging Leg Raise',
             muscle: 'Core / Hip Flexors',
             cue: 'Posteriorly tilt pelvis to curl tailbone upward rather than just swinging legs.',
             sets: 3,
             defaultWeight: 0,
             defaultReps: 12,
-            swaps: ['Cable Crunch', 'Ab Wheel Rollout', 'Plank (60s)', 'Decline Bench Crunch']
+            swaps: ['Hanging Knee Raise', 'Cable Crunch', 'Ab Wheel Rollout', 'Plank (60s)', 'Decline Bench Crunch']
           }
         ]
       },
@@ -499,13 +499,13 @@
           },
           {
             id: 'd4_arnold',
-            name: 'Machine / Arnold Shoulder Press',
+            name: 'Arnold Dumbbell Press',
             muscle: 'Deltoids',
             cue: 'Smooth rotation without rushing, stop just short of lockout to keep tension on delts.',
             sets: 3,
             defaultWeight: 50,
             defaultReps: 12,
-            swaps: ['Seated Dumbbell Shoulder Press', 'Cable Lateral Raise', 'Landmine Press', 'Barbell Overhead Press']
+            swaps: ['Machine Shoulder Press', 'Seated Dumbbell Shoulder Press', 'Cable Lateral Raise', 'Landmine Press', 'Barbell Overhead Press']
           },
           {
             id: 'd4_superset_bi',
@@ -576,18 +576,36 @@
             swaps: ['Cable Rope Hammer Curl', 'EZ-Bar Curl', 'Reverse EZ-Bar Curl', 'Incline Dumbbell Biceps Curl']
           },
           {
+            id: 'd5_crunch',
+            name: 'Cable Crunch',
+            muscle: 'Rectus Abdominis / Core',
+            cue: 'Hinge through thoracic spine, curl ribs toward pelvis with a 1-second squeeze at bottom.',
+            sets: 3,
+            defaultWeight: 80,
+            defaultReps: 15,
+            swaps: ['Hanging Leg Raise', 'Ab Wheel Rollout', 'Decline Bench Crunch', 'Plank (60s)']
+          },
+          {
             id: 'd5_carry',
-            name: 'Farmer Carries / Cable Crunch',
-            muscle: 'Core / Grip / Conditioning',
+            name: 'Farmer Carries',
+            muscle: 'Grip / Traps / Core Stability',
             cue: 'Ribs stacked over pelvis, brisk controlled steps with shoulders packed down.',
             sets: 3,
             defaultWeight: 70,
             defaultReps: 40,
-            swaps: ['Cable Crunch', 'Hanging Knee / Leg Raise', 'Suitcase Carry', 'Plank (60s)']
+            swaps: ['Suitcase Carry', 'Trap Bar Hold', 'Dead Hang (45s)', 'Plank (60s)']
           }
         ]
       }
     ];
+
+    const LEGACY_SLASH_EXERCISE_MAP = {
+      'Weighted Pull-Ups / Lat Pulldown': 'Lat Pulldown',
+      'Chest-Supported T-Bar / Machine Row': 'Chest-Supported T-Bar Row',
+      'Hanging Knee / Leg Raise': 'Hanging Leg Raise',
+      'Machine / Arnold Shoulder Press': 'Arnold Dumbbell Press',
+      'Farmer Carries / Cable Crunch': 'Cable Crunch'
+    };
 
     const WAVE_GUIDANCE = {
       1: { label: 'Wave 1 • Accumulation Base', targetRpe: 'Effort 3–4 (2–3 RIR)', tip: 'Establish crisp technique and baseline volume. Leave 2–3 clean reps in the tank on every working set.' },
@@ -617,6 +635,8 @@
       prsSectionOpen: false,
       prsMode: 'lifting', // 'lifting' | 'cardio'
       prsTimeframe: 'lifetime', // 'lifetime' | 'year' | 'month'
+      prsSelectedLift: 'ALL',
+      prsSelectedCardio: 'ALL',
       prsYear: new Date().getFullYear(),
       prsMonth: new Date().getMonth(),
       calendarYear: new Date().getFullYear(),
@@ -858,6 +878,62 @@
         state.cardioDraft.date = getTodayISO();
       }
       if (!Array.isArray(state.deletedIds)) state.deletedIds = [];
+      if (!state.prsSelectedLift) state.prsSelectedLift = 'ALL';
+      if (!state.prsSelectedCardio) state.prsSelectedCardio = 'ALL';
+      migrateLegacySlashExercises();
+    }
+
+    function migrateLegacySlashExercises() {
+      if (!state.exerciseAliases || typeof state.exerciseAliases !== 'object') {
+        state.exerciseAliases = {};
+      }
+      Object.entries(LEGACY_SLASH_EXERCISE_MAP).forEach(([oldSlash, cleanSingle]) => {
+        if (!state.exerciseAliases[oldSlash]) {
+          state.exerciseAliases[oldSlash] = cleanSingle;
+        }
+      });
+
+      if (state.dayDrafts && typeof state.dayDrafts === 'object') {
+        Object.entries(state.dayDrafts).forEach(([key, draft]) => {
+          if (!draft || !Array.isArray(draft.exercises)) return;
+          draft.exercises.forEach(ex => {
+            if (ex && LEGACY_SLASH_EXERCISE_MAP[ex.name]) {
+              const newName = LEGACY_SLASH_EXERCISE_MAP[ex.name];
+              ex.name = newName;
+              const tmplDay = DEFAULT_SPLIT.find(d => d.exercises.some(te => te.name === newName));
+              const tmplEx = tmplDay?.exercises.find(te => te.name === newName);
+              if (tmplEx) ex.swaps = tmplEx.swaps || [];
+            }
+          });
+          // Ensure Day 5 drafts include both Cable Crunch and Farmer Carries if Day 5 was previously 5 exercises
+          const dayNum = Number(String(key).split('_')[1]);
+          if (dayNum === 5 && !draft.customTitle) {
+            const hasCrunch = draft.exercises.some(e => e.name === 'Cable Crunch');
+            const hasCarry = draft.exercises.some(e => e.name === 'Farmer Carries');
+            if (hasCrunch && !hasCarry) {
+              const carryTmpl = DEFAULT_SPLIT[4].exercises.find(e => e.id === 'd5_carry');
+              if (carryTmpl) {
+                const hydrated = lookupLatestWeightAndReps(carryTmpl.name, carryTmpl.defaultWeight, carryTmpl.defaultReps);
+                draft.exercises.push({
+                  id: carryTmpl.id,
+                  name: carryTmpl.name,
+                  muscle: carryTmpl.muscle,
+                  cue: carryTmpl.cue,
+                  swaps: carryTmpl.swaps || [],
+                  effort: 3,
+                  superset: false,
+                  sets: Array.from({ length: carryTmpl.sets }, () => ({
+                    weight: hydrated.weight,
+                    reps: hydrated.reps,
+                    done: false,
+                    warmup: false
+                  }))
+                });
+              }
+            }
+          }
+        });
+      }
     }
 
     function updateCloudPillUI() {
@@ -3276,6 +3352,18 @@
       renderProgressTab();
     }
 
+    function setPRsSelectedLift(val) {
+      state.prsSelectedLift = val || 'ALL';
+      saveStateLocally(false);
+      renderProgressTab();
+    }
+
+    function setPRsSelectedCardio(val) {
+      state.prsSelectedCardio = val || 'ALL';
+      saveStateLocally(false);
+      renderProgressTab();
+    }
+
     function stepPRsPeriod(delta) {
       if (state.prsTimeframe === 'year') {
         state.prsYear += delta;
@@ -3340,16 +3428,19 @@
           : 'All-Time';
 
       let bodyHtml = '';
+      let selectorHtml = '';
       if (state.prsMode === 'lifting') {
         const map = {};
         state.workoutHistory.forEach(w => {
           if (!filterByPRsTimeframe(w.date)) return;
           (w.exercises || []).forEach(ex => {
             const canon = getCanonicalExerciseName(ex.name);
-            if (!map[canon]) map[canon] = { bestW: 0, best1RM: 0, points: [] };
+            if (!map[canon]) map[canon] = { bestW: 0, best1RM: 0, sessions: 0, totalSets: 0, points: [] };
+            map[canon].sessions += 1;
             let sessionMaxW = 0;
             (ex.sets || []).forEach(s => {
               if (s.warmup) return;
+              map[canon].totalSets += 1;
               const wt = Number(s.weight) || 0;
               const rp = Number(s.reps) || 0;
               const est = wt * (1 + rp / 30);
@@ -3361,7 +3452,20 @@
           });
         });
 
-        const entries = Object.entries(map);
+        const allLiftNames = Object.keys(map).sort((a, b) => a.localeCompare(b));
+        if (state.prsSelectedLift !== 'ALL' && !map[state.prsSelectedLift]) {
+          state.prsSelectedLift = 'ALL';
+        }
+        if (allLiftNames.length > 0) {
+          selectorHtml = `
+            <select class="input-dark !py-1.5 text-xs font-bold" onchange="setPRsSelectedLift(this.value)">
+              <option value="ALL" ${state.prsSelectedLift === 'ALL' ? 'selected' : ''}>All Lifts (${allLiftNames.length} exercises)</option>
+              ${allLiftNames.map(n => `<option value="${escapeHtml(n)}" ${state.prsSelectedLift === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+            </select>
+          `;
+        }
+
+        const entries = Object.entries(map).filter(([name]) => state.prsSelectedLift === 'ALL' || name === state.prsSelectedLift);
         bodyHtml = entries.length === 0
           ? `<div class="text-xs text-slate-400 text-center py-4">No lifting records in this timeframe yet.</div>`
           : entries.map(([name, info]) => `
@@ -3369,6 +3473,7 @@
                 <div class="min-w-0">
                   <div class="text-xs font-extrabold text-white truncate">${escapeHtml(name)}</div>
                   <div class="text-[11px] text-slate-300 mt-0.5">Best: <span class="text-emerald-400 font-bold">${info.bestW} lbs</span> • Est 1RM: ${Math.round(info.best1RM)} lbs</div>
+                  <div class="text-[10px] text-slate-400 mt-0.5">${info.sessions} session${info.sessions === 1 ? '' : 's'} • ${info.totalSets} working sets</div>
                 </div>
                 <div class="shrink-0">${buildSparklineSVG(info.points, '#10b981')}</div>
               </div>
@@ -3378,27 +3483,72 @@
         const byMod = {};
         filteredCardio.forEach(c => {
           const mod = c.modality || 'Cardio';
-          if (!byMod[mod]) byMod[mod] = { maxSec: 0, maxDist: 0, unit: c.unit || '', points: [] };
-          if ((c.durationSec || 0) > byMod[mod].maxSec) byMod[mod].maxSec = c.durationSec;
-          if ((c.distance || 0) > byMod[mod].maxDist) byMod[mod].maxDist = c.distance;
-          byMod[mod].points.push(c.distance > 0 ? c.distance : Math.round((c.durationSec || 0) / 60));
+          const isSauna = mod.toLowerCase().includes('sauna');
+          if (!byMod[mod]) {
+            byMod[mod] = {
+              sessions: 0,
+              totalSec: 0,
+              totalDist: 0,
+              maxSec: 0,
+              maxDist: 0,
+              bestSpeedScore: 0,
+              bestPaceLabel: '',
+              unit: c.unit || '',
+              points: []
+            };
+          }
+          const agg = byMod[mod];
+          agg.sessions += 1;
+          const dur = Number(c.durationSec) || 0;
+          const dist = Number(c.distance) || 0;
+          agg.totalSec += dur;
+          agg.totalDist += dist;
+          if (dur > agg.maxSec) agg.maxSec = dur;
+          if (dist > agg.maxDist) agg.maxDist = dist;
+          if (!isSauna && dur > 0 && dist > 0) {
+            const speed = dist / dur;
+            if (speed > agg.bestSpeedScore) {
+              agg.bestSpeedScore = speed;
+              agg.bestPaceLabel = computeCardioPaceText(mod, dur, dist);
+            }
+          }
+          agg.points.push(dist > 0 ? dist : Math.round(dur / 60));
         });
 
-        const entries = Object.entries(byMod);
+        const allModNames = Object.keys(byMod).sort((a, b) => a.localeCompare(b));
+        if (state.prsSelectedCardio !== 'ALL' && !byMod[state.prsSelectedCardio]) {
+          state.prsSelectedCardio = 'ALL';
+        }
+        if (allModNames.length > 0) {
+          selectorHtml = `
+            <select class="input-dark !py-1.5 text-xs font-bold" onchange="setPRsSelectedCardio(this.value)">
+              <option value="ALL" ${state.prsSelectedCardio === 'ALL' ? 'selected' : ''}>All Modalities (${allModNames.length})</option>
+              ${allModNames.map(m => `<option value="${escapeHtml(m)}" ${state.prsSelectedCardio === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+            </select>
+          `;
+        }
+
+        const entries = Object.entries(byMod).filter(([mod]) => state.prsSelectedCardio === 'ALL' || mod === state.prsSelectedCardio);
         bodyHtml = entries.length === 0
           ? `<div class="text-xs text-slate-400 text-center py-4">No cardio or sauna records in this timeframe yet.</div>`
           : entries.map(([mod, info]) => {
               const isSauna = mod.toLowerCase().includes('sauna');
+              const avgPace = !isSauna ? computeCardioPaceText(mod, info.totalSec, info.totalDist) : '';
               return `
-                <div class="sub-card flex items-center justify-between gap-2">
-                  <div>
-                    <div class="text-xs font-extrabold text-white">${escapeHtml(mod)}</div>
-                    <div class="text-[11px] text-slate-300 mt-0.5">
-                      Longest: <span class="${isSauna ? 'text-amber-400' : 'text-sky-400'} font-bold">${formatSecondsMMSS(info.maxSec)}</span>
-                      ${info.maxDist > 0 ? ` • Best: ${info.maxDist} ${escapeHtml(info.unit)}` : ''}
+                <div class="sub-card space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-extrabold text-white">${escapeHtml(mod)}</div>
+                      <div class="text-[10.5px] text-slate-400">${info.sessions} session${info.sessions === 1 ? '' : 's'} • Total Time: <span class="text-slate-200 font-bold">${formatSecondsMMSS(info.totalSec)}</span>${info.totalDist > 0 ? ` • Total: <span class="text-slate-200 font-bold">${info.totalDist.toFixed(2)} ${escapeHtml(info.unit)}</span>` : ''}</div>
                     </div>
+                    <div class="shrink-0">${buildSparklineSVG(info.points, isSauna ? '#f59e0b' : '#38bdf8')}</div>
                   </div>
-                  <div>${buildSparklineSVG(info.points, isSauna ? '#f59e0b' : '#38bdf8')}</div>
+                  <div class="flex items-center gap-2 flex-wrap text-[11px] pt-1 border-t border-slate-800/80">
+                    <span class="text-slate-300">Longest: <span class="${isSauna ? 'text-amber-400' : 'text-sky-400'} font-bold">${formatSecondsMMSS(info.maxSec)}</span></span>
+                    ${info.maxDist > 0 ? `<span class="text-slate-300">• Best Dist: <span class="text-sky-400 font-bold">${info.maxDist} ${escapeHtml(info.unit)}</span></span>` : ''}
+                    ${info.bestPaceLabel ? `<span class="text-slate-300">• Best Pace: <span class="text-emerald-400 font-bold">${escapeHtml(info.bestPaceLabel)}</span></span>` : ''}
+                    ${avgPace && !info.bestPaceLabel ? `<span class="text-slate-300">• ${escapeHtml(avgPace)}</span>` : ''}
+                  </div>
                 </div>
               `;
             }).join('');
@@ -3437,6 +3587,8 @@
             ` : ''}
             ${state.prsMode === 'lifting' ? `<button onclick="openReviewCombineModal()" class="text-[11px] font-extrabold text-emerald-400 underline">Review &amp; Combine</button>` : ''}
           </div>
+
+          ${selectorHtml ? `<div>${selectorHtml}</div>` : ''}
 
           <div class="space-y-2">${bodyHtml}</div>
         </div>
@@ -3494,17 +3646,65 @@
     }
 
     function openReviewCombineModal() {
-      const names = new Set();
-      state.workoutHistory.forEach(w => (w.exercises || []).forEach(ex => names.add(getCanonicalExerciseName(ex.name))));
-      const list = Array.from(names);
-      const opts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+      const counts = {};
+      state.workoutHistory.forEach(w => {
+        (w.exercises || []).forEach(ex => {
+          const canon = getCanonicalExerciseName(ex.name);
+          counts[canon] = (counts[canon] || 0) + 1;
+        });
+      });
+      const list = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+
+      // Auto-detect all similar / related exercise pairs available to combine
+      const suggestions = [];
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          const tokA = tokenizeExercise(a);
+          const tokB = tokenizeExercise(b);
+          const shared = tokA.filter(t => tokB.includes(t));
+          const isRelated =
+            areExercisesSimilar(a, b) ||
+            shared.length >= 2 ||
+            (shared.length === 1 && !['dumbbell', 'barbell', 'cable', 'machine', 'seated', 'standing', 'incline'].includes(shared[0]));
+          if (isRelated) {
+            const primary = counts[a] >= counts[b] ? a : b;
+            const alias = primary === a ? b : a;
+            suggestions.push({ alias, primary, aliasCount: counts[alias] || 0, primaryCount: counts[primary] || 0 });
+          }
+        }
+      }
+
+      const suggestionsHtml = suggestions.length > 0
+        ? `
+          <div class="mb-3">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 mb-1.5">✨ Suggested Similar Exercises (${suggestions.length})</div>
+            <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+              ${suggestions.map(s => `
+                <div class="sub-card !py-2 !px-2.5 flex items-center justify-between gap-2">
+                  <div class="min-w-0 text-xs">
+                    <div class="text-slate-300 truncate">Merge <b class="text-white">${escapeHtml(s.alias)}</b> (${s.aliasCount})</div>
+                    <div class="text-emerald-400 truncate">→ into <b>${escapeHtml(s.primary)}</b> (${s.primaryCount})</div>
+                  </div>
+                  <button onclick="quickMergeExercises('${escapeHtml(s.alias).replace(/'/g, "\\'")}', '${escapeHtml(s.primary).replace(/'/g, "\\'")}')" class="btn-primary !py-1 !px-2.5 text-[11px] shrink-0">Merge</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : `<div class="sub-card text-xs text-slate-400 mb-3">No duplicate/similar exercise names detected automatically — you can still combine any two lifts manually below.</div>`;
+
+      const opts = list.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)} (${counts[n]})</option>`).join('');
       openModal(`
         <div class="flex items-center justify-between mb-2">
           <h3 class="text-base font-extrabold text-white">🔗 Review &amp; Combine Exercises</h3>
           <button class="btn-secondary !px-2.5 !py-1" onclick="closeModal()">✕</button>
         </div>
-        <p class="text-xs text-slate-300 mb-3">Merge two exercise variations so their PRs and sparklines combine cleanly.</p>
-        <div class="space-y-2 text-xs">
+        <p class="text-xs text-slate-300 mb-3">Merge exercise variations so their PRs, sparklines, and next-session auto-fill weights stay unified.</p>
+        ${suggestionsHtml}
+        <div class="space-y-2 text-xs pt-2 border-t border-slate-800">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Manual Combine</div>
           <div>
             <label class="block text-slate-400 font-bold mb-1">Alias / Variation Name</label>
             <select id="mergeAliasSelect" class="input-dark">${opts}</select>
@@ -3514,8 +3714,18 @@
             <select id="mergeTargetSelect" class="input-dark">${opts}</select>
           </div>
         </div>
-        <button onclick="applyExerciseMerge()" class="btn-primary w-full mt-4">Combine PR History</button>
+        <button onclick="applyExerciseMerge()" class="btn-primary w-full mt-3">Combine Selected Exercises</button>
       `);
+    }
+
+    function quickMergeExercises(alias, target) {
+      if (!alias || !target || alias === target) return;
+      state.exerciseAliases[alias] = target;
+      saveStateLocally();
+      renderProgressTab();
+      openReviewCombineModal();
+      showToast(`Merged "${alias}" into "${target}"`);
+      pushStateToCloud(true);
     }
 
     function applyExerciseMerge() {
@@ -3530,6 +3740,7 @@
       closeModal();
       renderProgressTab();
       showToast(`Merged "${alias}" into "${target}"`);
+      pushStateToCloud(true);
     }
 
     function openWeightTrackerModal() {
